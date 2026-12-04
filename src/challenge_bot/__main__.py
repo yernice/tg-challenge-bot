@@ -5,7 +5,7 @@ from aiogram import Bot, Dispatcher
 from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
-from challenge_bot.bot.routers import common
+from challenge_bot.bot.routers import create_router
 from challenge_bot.config import Settings
 from challenge_bot.db.session import check_connection, create_engine
 from challenge_bot.services.users import UserService
@@ -19,9 +19,9 @@ async def run(settings: Settings) -> None:
         await check_connection(engine)
         logger.info("Connected to PostgreSQL")
 
-        users = UserService(async_sessionmaker(engine))
+        users = UserService(async_sessionmaker(engine), settings.manager_telegram_ids)
         dispatcher = Dispatcher()
-        dispatcher.include_router(common.create_router())
+        dispatcher.include_router(create_router())
         async with Bot(token=settings.bot_token.get_secret_value()) as bot:
             polling = asyncio.create_task(
                 dispatcher.start_polling(
