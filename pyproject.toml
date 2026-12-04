@@ -1,0 +1,40 @@
+[build-system]
+requires = ["hatchling>=1.27,<2"]
+build-backend = "hatchling.build"
+
+[project]
+name = "challenge-bot"
+version = "0.1.0"
+description = "A private-chat Telegram challenge bot"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "aiogram>=3.20,<4",
+    "alembic>=1.16,<2",
+    "argon2-cffi>=25.1,<26",
+    "asyncpg>=0.30,<1",
+    "pydantic>=2.11,<3",
+    "pydantic-settings>=2.10,<3",
+    "sqlalchemy[asyncio]>=2.0.41,<2.1",
+    "tzdata>=2025.2",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.4,<10",
+    "pytest-asyncio>=1,<2",
+    "ruff>=0.12,<1",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_default_fixture_loop_scope = "function"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["ASYNC", "B", "E", "F", "I", "UP"]
+
+[tool.ruff.lint.isort]
+known-third-party = ["alembic"]

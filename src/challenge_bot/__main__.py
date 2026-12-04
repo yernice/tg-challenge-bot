@@ -1,0 +1,66 @@
+import asyncio
+import logging
+
+from aiogram import Bot, Dispatcher
+from pydantic import ValidationError
+from sqlalchemy.ext.asyncio import async_sessionmaker
+
+from challenge_bot.bot.routers import common
+from challenge_bot.config import Settings
+from challenge_bot.db.session import check_connection, create_engine
+from challenge_bot.services.users import UserService
+
+logger = logging.getLogger(__name__)
+
+
+async def run(settings: Settings) -> None:
+    engine = create_engine(settings)
+    try:
+        await check_connection(engine)
+        logger.info("Connected to PostgreSQL")
+
+        users = UserService(async_sessionmaker(engine))
+        dispatcher = Dispatcher()
+        dispatcher.include_router(common.create_router())
+        async with Bot(token=settings.bot_token.get_secret_value()) as bot:
+            polling = asyncio.create_task(
+                dispatcher.start_polling(
+                    bot,
+                    users=users,
+                    close_bot_session=False,
+                    handle_as_tasks=False,
+                )
+            )
+            try:
+                await asyncio.shield(polling)
+            except asyncio.CancelledError:
+                # On Windows Ctrl+C cancels the entry point. Let aiogram stop
+                # polling before the Telegram session and database pool close.
+                # Yield once so polling can start if interrupted immediately.
+                await asyncio.sleep(0)
+                if not polling.done():
+                    await dispatcher.stop_polling()
+                await polling
+                raise
+    finally:
+        await engine.dispose()
+
+
+def main() -> None:
+    try:
+        settings = Settings()
+    except ValidationError as error:
+        raise SystemExit(str(error)) from None
+
+    logging.basicConfig(
+        level=settings.log_level,
+        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+    )
+    try:
+        asyncio.run(run(settings))
+    except KeyboardInterrupt:
+        logger.info("Bot stopped")
+
+
+if __name__ == "__main__":
+    main()
