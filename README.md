@@ -1,6 +1,6 @@
 # Telegram Challenge Bot
 
-Increment 0 sets up private-chat registration, PostgreSQL, and the development workflow. The implementation plan is in [SPEC.md](SPEC.md).
+The bot registers Telegram users and lets managers grant or revoke challenger access, suspend or restore accounts, and manage roles from a private chat. The implementation plan is in [SPEC.md](SPEC.md).
 
 ## Run locally on Windows
 
@@ -31,7 +31,13 @@ Increment 0 sets up private-chat registration, PostgreSQL, and the development w
    uv run --locked python -m challenge_bot
    ```
 
-   Expect `0001_create_users (head)` from Alembic, then `Connected to PostgreSQL` and aiogram polling logs from the bot. Use Ctrl+C to stop the bot. Use `docker compose stop db` to stop PostgreSQL and retain the data volume. If port 55432 is already in use, set a free `POSTGRES_PORT` and use it in `DATABASE_URL`.
+   Expect `0002_user_roles (head)` from Alembic, then `Connected to PostgreSQL` and aiogram polling logs from the bot. Use Ctrl+C to stop the bot. Use `docker compose stop db` to stop PostgreSQL and retain the data volume. If port 55432 is already in use, set a free `POSTGRES_PORT` and use it in `DATABASE_URL`.
+
+## Configure managers
+
+Send `/start` or `/menu` in a private chat with the bot to find your numeric Telegram ID. Put one or more IDs in `MANAGER_TELEGRAM_IDS` in `.env`, separated by commas, then restart the bot. Managers gain challenger permissions and access to **Users & roles**. An empty setting allows ordinary registration with no manager access.
+
+Suspension blocks access even when an account is later added to the manager list. An active manager can restore a previously suspended account. Challenge and Settings buttons are visible according to role and indicate when their feature is still pending.
 
 ## Automated checks
 
@@ -58,7 +64,7 @@ $env:TEST_DATABASE_URL = $appDatabaseUrl -replace '/challenge_bot$', '/challenge
 try { uv run --locked pytest } finally { Remove-Item Env:TEST_DATABASE_URL }
 ```
 
-The settings and Telegram routing tests run without a live token. The PostgreSQL tests exercise the connection and confirm that registering again with a fresh connection pool updates the existing user.
+The settings and Telegram routing tests run without a live token. The PostgreSQL tests exercise registration, authorization, suspension, audit records, and concurrent grants.
 
 If pytest reports a Windows permissions error for its temporary directory, choose a fresh one explicitly.
 
@@ -69,21 +75,24 @@ uv run --locked pytest --basetemp $pytestTemp
 
 ## Manual acceptance
 
-1. Start the bot against a clean local database using the commands above. Confirm that Alembic reaches `0001_create_users (head)`.
-2. Open the test bot in a private Telegram chat. Send `/start` and confirm you get a registration reply. Send `/help` and confirm it lists the three supported commands. Send `/cancel` and confirm it acknowledges clearing input.
-3. In a second PowerShell window at the repository root, inspect the persisted row.
+1. Stop the old bot process, run `uv run --locked alembic upgrade head`, then start the bot. Confirm that Alembic reports `0002_user_roles (head)`. The same upgrade works on the existing Increment 0 database.
+2. Use three Telegram accounts A, B, and C. From each, send `/start` in the bot's private chat and note the Telegram ID shown. Set `MANAGER_TELEGRAM_IDS` to A's ID and restart the bot. Send `/menu` from all three accounts. A should see **Users & roles**, **All challenges**, and the challenger buttons. B and C should see the participant menu.
+3. From A, open **Users & roles** and verify all three accounts are listed. Tap **Find by Telegram ID** and send B's ID. Tap **Grant challenger**, then **Go back** and verify B is still a participant. Repeat and tap **Confirm**. Send `/menu` from B and confirm **Manage challenges** and **Create challenge** appear. C should still have the participant menu.
+4. Leave B's challenger menu open. From A, open B's profile and confirm **Revoke challenger**. On B's old menu, tap **Create challenge** and expect a permission denial. Send `/menu` from B and confirm the challenger buttons are gone.
+5. From A, grant B challenger access again, then confirm **Suspend user**. B's `/menu` should report suspension and offer **Help**. An old challenge button should report suspension when tapped. From A, confirm **Unsuspend user**, then verify B's challenger menu returns.
+6. From A, open A's own profile and confirm it has no **Suspend user** action. Add C's ID to `MANAGER_TELEGRAM_IDS` alongside A's, restart the bot, and confirm A cannot suspend C either.
+7. Change B's Telegram username or display name and send `/start` from B again. Verify there is one row for B, with the same internal ID, the new profile details, and the challenger flag still set. Inspect the audit records for the confirmed changes.
 
    ```powershell
-   docker compose exec -T db psql -U challenge_bot -d challenge_bot -c 'SELECT id, telegram_id, username, display_name, created_at, updated_at FROM users ORDER BY id;'
+   docker compose exec -T db psql -U challenge_bot -d challenge_bot -c 'SELECT id, telegram_id, username, display_name, is_challenger, suspended_at FROM users ORDER BY id'
+   docker compose exec -T db psql -U challenge_bot -d challenge_bot -c 'SELECT e.action, a.telegram_id AS actor, t.telegram_id AS target, e.created_at FROM audit_events e JOIN users a ON a.id = e.actor_user_id JOIN users t ON t.id = e.target_id WHERE e.target_type = $$user$$ ORDER BY e.id'
    ```
 
-   On a fresh database used by one test account, expect one row. Record its `id`, `telegram_id`, and `created_at`.
-4. Press Ctrl+C in the bot terminal. Confirm the process returns to the prompt, then restart it with `uv run --locked python -m challenge_bot`. Send `/start` again and repeat the SQL query. Confirm there is still one row with the same `id`, `telegram_id`, and `created_at`. The `updated_at` value should advance. If you change your Telegram display name before the second `/start`, verify that the row shows the new name.
-5. Add the test bot to a temporary Telegram group. Send `/start@YourTestBotUsername`, `/help@YourTestBotUsername`, and `/cancel@YourTestBotUsername` using the actual bot username. Confirm the bot stays silent and the user row is unchanged.
-6. Run the lint and test commands above. Before committing the accepted increment, run `git check-ignore .env` and review the staged file list. Include `uv.lock` and the root `SPEC.md`. The originally supplied `telegram_challenge_bot_mvp.md` is the source copy.
+8. Add the test bot to a temporary group. Send `/start@YourTestBotUsername` and `/menu@YourTestBotUsername` using the actual bot username. Confirm the bot stays silent. In a private chat, `/help` should list all four commands, and `/cancel` should clear any pending lookup or confirmation.
+9. Run the lint and test commands above. Before committing the accepted increment, run `git check-ignore .env` and review the staged file list.
 
 ## Production configuration and migrations
 
 Use a persistent PostgreSQL service and set `DATABASE_URL` and `BOT_TOKEN` in the host's secret store. Use the same locked Python dependencies, apply `uv run --locked alembic upgrade head` before launch, and run one `uv run --locked python -m challenge_bot` process per token. Stop the old polling process before starting its replacement.
 
-The initial migration's downgrade drops the `users` table. Verify `alembic downgrade base` only on a disposable database. Before applying schema changes to a database with user data, take a backup. Prefer a corrective upgrade for a forward fix, or restore the backup to a separate database and verify it before switching the bot over.
+Downgrading to `0001_create_users` removes the challenger and suspension fields and drops audit history. Downgrading to `base` also drops users. Verify downgrades only on disposable databases. Before applying schema changes to a database with user data, take a backup. Prefer a corrective upgrade for a forward fix, or restore the backup to a separate database and verify it before switching the bot over.
