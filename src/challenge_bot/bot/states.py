@@ -1,7 +1,9 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from enum import StrEnum
 
 from aiogram.fsm.state import State, StatesGroup
 
+from challenge_bot.domain.challenges import ActivityField, ChallengeAction, ChallengeField
 from challenge_bot.domain.users import RoleAction
 
 
@@ -15,3 +17,36 @@ class PendingRoleChange:
     token: str
     telegram_id: int
     action: RoleAction
+
+
+class ChallengeInput(StatesGroup):
+    value = State()
+    confirm = State()
+
+
+class WizardFlow(StrEnum):
+    CREATE = "create"
+    EDIT = "edit"
+    EDIT_DATES = "edit_dates"
+    ADD_ACTIVITY = "add_activity"
+    EDIT_ACTIVITY = "edit_activity"
+
+
+@dataclass(frozen=True, slots=True)
+class DraftPrompt:
+    token: str
+    flow: WizardFlow
+    kind: ChallengeField | ActivityField
+    challenge_id: int = 0
+    activity_id: int = 0
+    activity_fields: dict[ActivityField, str] = field(default_factory=dict)
+    new_start_date: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class PendingChallengeAction:
+    token: str
+    challenge_id: int
+    revision: int
+    action: ChallengeAction
+    activity_id: int = 0

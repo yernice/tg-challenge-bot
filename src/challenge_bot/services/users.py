@@ -44,6 +44,17 @@ class UserService:
     async def require_access(self, telegram_id: int, required_role: Role) -> None:
         self._authorize(await self.get_profile(telegram_id), required_role)
 
+    async def authorize_actor(
+        self, session: AsyncSession, telegram_id: int, required_role: Role, *, lock: bool = False
+    ) -> tuple[int, Role]:
+        user = self._require_target(
+            await UsersRepository(session).get(telegram_id, lock=lock),
+            UserErrorReason.REGISTRATION_REQUIRED,
+        )
+        profile = self._profile(user)
+        self._authorize(profile, required_role)
+        return user.id, profile.role
+
     async def list_users(self, actor_id: int, page: int) -> tuple[list[UserProfile], bool]:
         async with self._sessions() as session:
             repository = UsersRepository(session)
