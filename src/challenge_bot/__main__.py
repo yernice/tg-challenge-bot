@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 from challenge_bot.bot.routers import create_router
 from challenge_bot.config import Settings
 from challenge_bot.db.session import check_connection, create_engine
+from challenge_bot.services.challenges import ChallengeService
 from challenge_bot.services.users import UserService
 
 logger = logging.getLogger(__name__)
@@ -19,7 +20,9 @@ async def run(settings: Settings) -> None:
         await check_connection(engine)
         logger.info("Connected to PostgreSQL")
 
-        users = UserService(async_sessionmaker(engine), settings.manager_telegram_ids)
+        sessions = async_sessionmaker(engine)
+        users = UserService(sessions, settings.manager_telegram_ids)
+        challenges = ChallengeService(sessions, users, settings.default_timezone)
         dispatcher = Dispatcher()
         dispatcher.include_router(create_router())
         async with Bot(token=settings.bot_token.get_secret_value()) as bot:
@@ -27,6 +30,7 @@ async def run(settings: Settings) -> None:
                 dispatcher.start_polling(
                     bot,
                     users=users,
+                    challenges=challenges,
                     close_bot_session=False,
                     handle_as_tasks=False,
                 )

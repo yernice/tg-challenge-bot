@@ -1,10 +1,15 @@
-from aiogram import Bot, Router
+from aiogram import Bot, F, Router
 from aiogram.filters import Command, CommandStart
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Message
 
 from challenge_bot.bot import keyboards, texts
-from challenge_bot.bot.callbacks import MENU_REQUIREMENTS, MenuAction, MenuCallback
+from challenge_bot.bot.callbacks import (
+    CHALLENGE_MENU_ACTIONS,
+    MENU_REQUIREMENTS,
+    MenuAction,
+    MenuCallback,
+)
 from challenge_bot.bot.render import update_panel
 from challenge_bot.services.users import UserService
 
@@ -16,7 +21,9 @@ def create_router() -> Router:
     router.message.register(menu, Command("menu"))
     router.message.register(help_command, Command("help"))
     router.message.register(cancel, Command("cancel"))
-    router.callback_query.register(menu_action, MenuCallback.filter())
+    router.callback_query.register(
+        menu_action, MenuCallback.filter(~F.action.in_(CHALLENGE_MENU_ACTIONS))
+    )
     return router
 
 

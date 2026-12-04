@@ -4,9 +4,13 @@ from typing import Annotated
 from aiogram.filters.callback_data import CallbackData
 from pydantic import Field
 
+from challenge_bot.domain.challenges import ActivityField, ChallengeAction, ChallengeField
 from challenge_bot.domain.users import MAX_TELEGRAM_ID, Role, RoleAction
 
 type TelegramId = Annotated[int, Field(gt=0, le=MAX_TELEGRAM_ID)]
+type RecordId = Annotated[int, Field(gt=0, le=2**63 - 1)]
+type OptionalRecordId = Annotated[int, Field(ge=0, le=2**63 - 1)]
+type Nonce = Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{16}$")]
 
 
 class MenuAction(StrEnum):
@@ -52,4 +56,61 @@ class PreviewRoleChange(CallbackData, prefix="role"):
 
 
 class ConfirmRoleChange(CallbackData, prefix="confirm_role"):
-    token: Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{16}$")]
+    token: Nonce
+
+
+CHALLENGE_MENU_ACTIONS = frozenset(
+    {MenuAction.CREATE_CHALLENGE, MenuAction.MANAGE_CHALLENGES, MenuAction.ALL_CHALLENGES}
+)
+
+
+class ChallengeList(CallbackData, prefix="cl"):
+    all_owners: bool
+    page: Annotated[int, Field(ge=0, le=2_147_483_647)]
+
+
+class PanelAction(StrEnum):
+    VIEW = "view"
+    ACTIVITY = "activity"
+    ADD_ACTIVITY = "add"
+    DATES = "dates"
+    SAVE = "save"
+
+
+class ChallengePanel(CallbackData, prefix="ch"):
+    action: PanelAction
+    challenge_id: RecordId
+    activity_id: OptionalRecordId = 0
+
+
+class EditChallenge(CallbackData, prefix="ce"):
+    challenge_id: RecordId
+    field: ChallengeField
+
+
+class EditActivity(CallbackData, prefix="ae"):
+    challenge_id: RecordId
+    activity_id: RecordId
+    field: ActivityField
+
+
+class ProposeChallenge(CallbackData, prefix="cp"):
+    challenge_id: RecordId
+    action: ChallengeAction
+    activity_id: OptionalRecordId = 0
+
+
+class ConfirmChallenge(CallbackData, prefix="cc"):
+    token: Nonce
+
+
+class InputChoice(StrEnum):
+    SKIP = "skip"
+    DEFAULT = "default"
+    DAILY = "daily"
+    WEEKLY = "weekly"
+
+
+class WizardChoice(CallbackData, prefix="wc"):
+    token: Nonce
+    choice: InputChoice

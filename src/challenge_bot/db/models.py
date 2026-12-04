@@ -1,8 +1,10 @@
-from datetime import datetime
+from datetime import date, datetime
 
 from sqlalchemy import (
     BigInteger,
+    CheckConstraint,
     DateTime,
+    Enum,
     ForeignKey,
     Identity,
     Index,
@@ -12,8 +14,11 @@ from sqlalchemy import (
     func,
     text,
 )
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+from sqlalchemy.types import Integer
+
+from challenge_bot.domain.challenges import ChallengeStatus, Frequency
 
 
 class Base(DeclarativeBase):
@@ -47,3 +52,78 @@ class AuditEvent(Base):
         "metadata", JSONB, server_default=text("'{}'::jsonb")
     )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Challenge(Base):
+    __tablename__ = "challenges"
+    __table_args__ = (
+        UniqueConstraint("code", name="uq_challenges_code"),
+        CheckConstraint("char_length(name) BETWEEN 1 AND 80", name="ck_challenges_name"),
+        CheckConstraint("char_length(description) <= 1000", name="ck_challenges_description"),
+        CheckConstraint("capacity BETWEEN 1 AND 500", name="ck_challenges_capacity"),
+        CheckConstraint("end_date - start_date BETWEEN 0 AND 365", name="ck_challenges_dates"),
+        CheckConstraint("password_version >= 0", name="ck_challenges_password_version"),
+        CheckConstraint(
+            "status = 'DRAFT' OR (start_date IS NOT NULL AND end_date IS NOT NULL "
+            "AND capacity IS NOT NULL AND code IS NOT NULL AND password_hash IS NOT NULL "
+            "AND password_version > 0 AND published_at IS NOT NULL)",
+            name="ck_challenges_publication",
+        ),
+        CheckConstraint(
+            "(status = 'CANCELLED') = (cancelled_at IS NOT NULL)",
+            name="ck_challenges_cancelled_at",
+        ),
+        Index("ix_challenges_owner", "owner_id", "id"),
+        Index("ix_challenges_status_start_date", "status", "start_date"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    owner_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    code: Mapped[str | None] = mapped_column(Text)
+    name: Mapped[str] = mapped_column(Text)
+    description: Mapped[str | None] = mapped_column(Text)
+    start_date: Mapped[date | None]
+    end_date: Mapped[date | None]
+    timezone: Mapped[str] = mapped_column(Text)
+    capacity: Mapped[int | None]
+    status: Mapped[ChallengeStatus] = mapped_column(
+        Enum(ChallengeStatus, name="challenge_status", native_enum=False, create_constraint=True),
+        server_default=ChallengeStatus.DRAFT.value,
+    )
+    password_hash: Mapped[str | None] = mapped_column(Text)
+    password_version: Mapped[int] = mapped_column(server_default=text("0"))
+    revision: Mapped[int] = mapped_column(BigInteger, server_default=text("0"))
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Activity(Base):
+    __tablename__ = "activities"
+    __table_args__ = (
+        UniqueConstraint("challenge_id", "normalized_name", name="uq_activities_normalized_name"),
+        CheckConstraint("char_length(name) BETWEEN 1 AND 60", name="ck_activities_name"),
+        CheckConstraint("char_length(description) <= 500", name="ck_activities_description"),
+        CheckConstraint("char_length(unit) BETWEEN 1 AND 30", name="ck_activities_unit"),
+        CheckConstraint("target BETWEEN 1 AND 1000000", name="ck_activities_target"),
+        CheckConstraint(
+            "cardinality(quick_amounts) BETWEEN 1 AND 4 AND 1 <= ALL (quick_amounts) "
+            "AND 1000000 >= ALL (quick_amounts) AND array_position(quick_amounts, NULL) IS NULL",
+            name="ck_activities_quick_amounts",
+        ),
+        CheckConstraint("sort_order >= 0", name="ck_activities_sort_order"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    challenge_id: Mapped[int] = mapped_column(ForeignKey("challenges.id"))
+    name: Mapped[str] = mapped_column(Text)
+    normalized_name: Mapped[str] = mapped_column(Text)
+    description: Mapped[str | None] = mapped_column(Text)
+    unit: Mapped[str] = mapped_column(Text)
+    frequency: Mapped[Frequency] = mapped_column(
+        Enum(Frequency, name="activity_frequency", native_enum=False, create_constraint=True)
+    )
+    target: Mapped[int]
+    quick_amounts: Mapped[list[int]] = mapped_column(ARRAY(Integer))
+    sort_order: Mapped[int]

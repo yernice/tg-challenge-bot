@@ -1,10 +1,10 @@
 from datetime import datetime
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from challenge_bot.db.models import AuditEvent, User
+from challenge_bot.db.models import Activity, AuditEvent, Challenge, User
 
 
 class UsersRepository:
@@ -36,8 +36,9 @@ class UsersRepository:
             await self._session.scalars(select(User).where(User.telegram_id == telegram_id))
         ).one()
 
-    async def get(self, telegram_id: int) -> User | None:
-        return await self._session.scalar(select(User).where(User.telegram_id == telegram_id))
+    async def get(self, telegram_id: int, *, lock: bool = False) -> User | None:
+        query = select(User).where(User.telegram_id == telegram_id)
+        return await self._session.scalar(query.with_for_update() if lock else query)
 
     async def lock_users(self, actor_id: int, target_id: int) -> dict[int, User]:
         query = (
@@ -70,3 +71,37 @@ class AuditRepository:
                 created_at=created_at,
             )
         )
+
+
+class ChallengesRepository:
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def get(self, challenge_id: int, *, lock: bool = False) -> Challenge | None:
+        query = select(Challenge).where(Challenge.id == challenge_id)
+        return await self._session.scalar(query.with_for_update() if lock else query)
+
+    async def page(self, owner_id: int | None, offset: int, limit: int) -> list[Challenge]:
+        query = select(Challenge).order_by(Challenge.id.desc()).offset(offset).limit(limit)
+        if owner_id is not None:
+            query = query.where(Challenge.owner_id == owner_id)
+        return list(await self._session.scalars(query))
+
+    async def activities(self, challenge_id: int) -> list[Activity]:
+        query = (
+            select(Activity)
+            .where(Activity.challenge_id == challenge_id)
+            .order_by(Activity.sort_order, Activity.id)
+        )
+        return list(await self._session.scalars(query))
+
+    async def add(self, row: Challenge | Activity) -> None:
+        self._session.add(row)
+        await self._session.flush()
+
+    async def delete_activity(self, activity: Activity) -> None:
+        await self._session.delete(activity)
+
+    async def delete_draft(self, challenge: Challenge) -> None:
+        await self._session.execute(delete(Activity).where(Activity.challenge_id == challenge.id))
+        await self._session.delete(challenge)

@@ -1,5 +1,4 @@
 import asyncio
-import os
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -12,9 +11,6 @@ from aiogram import Bot, Dispatcher
 from aiogram.methods import AnswerCallbackQuery
 from aiogram.types import CallbackQuery, Chat, Message, Update
 from aiogram.types import User as TelegramUser
-from alembic import command
-from alembic.config import Config
-from pydantic import SecretStr
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 
@@ -25,32 +21,10 @@ from challenge_bot.config import DatabaseSettings
 from challenge_bot.db.models import AuditEvent, User
 from challenge_bot.db.session import check_connection, create_engine
 from challenge_bot.domain.users import Role, RoleAction, UserError, UserErrorReason, UserProfile
+from challenge_bot.services.challenges import ChallengeService
 from challenge_bot.services.users import UserService
 
 FIXED_TIME = datetime(2030, 1, 1, tzinfo=UTC)
-
-
-@pytest.fixture
-def database_settings() -> DatabaseSettings:
-    url = os.environ.get("TEST_DATABASE_URL")
-    if not url:
-        pytest.skip("Set TEST_DATABASE_URL to run against a disposable PostgreSQL database")
-    return DatabaseSettings(database_url=SecretStr(url), _env_file=None)
-
-
-@pytest_asyncio.fixture
-async def engine(database_settings: DatabaseSettings) -> AsyncIterator[AsyncEngine]:
-    engine = create_engine(database_settings)
-    try:
-        yield engine
-    finally:
-        await engine.dispose()
-
-
-@pytest.fixture
-def migrated_database(database_settings: DatabaseSettings, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("DATABASE_URL", database_settings.database_url.get_secret_value())
-    command.upgrade(Config("alembic.ini"), "head")
 
 
 @pytest.mark.asyncio
@@ -218,7 +192,7 @@ async def test_simultaneous_grants_only_record_one_change(roles: RoleTest) -> No
 
 @pytest.mark.asyncio
 async def test_forged_and_stale_callbacks_use_database_authorization(
-    roles: RoleTest, monkeypatch: pytest.MonkeyPatch
+    roles: RoleTest, engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     user = TelegramUser(id=roles.participant, is_bot=False, first_name="Test")
     message = Message(
@@ -229,6 +203,7 @@ async def test_forged_and_stale_callbacks_use_database_authorization(
     )
     dispatcher = Dispatcher()
     dispatcher.include_router(create_router())
+    challenges = ChallengeService(async_sessionmaker(engine), roles.users, "UTC")
     async with Bot("123456:fixture-token") as bot:
         request = AsyncMock()
         monkeypatch.setattr(bot.session, "make_request", request)
@@ -248,6 +223,7 @@ async def test_forged_and_stale_callbacks_use_database_authorization(
                     ),
                 ),
                 users=roles.users,
+                challenges=challenges,
             )
             request.assert_awaited_once()
             answer = request.await_args.args[1]

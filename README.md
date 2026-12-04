@@ -1,6 +1,6 @@
 # Telegram Challenge Bot
 
-The bot registers Telegram users and lets managers grant or revoke challenger access, suspend or restore accounts, and manage roles from a private chat. The implementation plan is in [SPEC.md](SPEC.md).
+The bot registers Telegram users, lets managers administer roles, and lets challengers create and publish private challenges with daily or weekly activities. The implementation plan is in [SPEC.md](SPEC.md).
 
 ## Run locally on Windows
 
@@ -31,13 +31,13 @@ The bot registers Telegram users and lets managers grant or revoke challenger ac
    uv run --locked python -m challenge_bot
    ```
 
-   Expect `0002_user_roles (head)` from Alembic, then `Connected to PostgreSQL` and aiogram polling logs from the bot. Use Ctrl+C to stop the bot. Use `docker compose stop db` to stop PostgreSQL and retain the data volume. If port 55432 is already in use, set a free `POSTGRES_PORT` and use it in `DATABASE_URL`.
+   Expect `0003_challenges (head)` from Alembic, then `Connected to PostgreSQL` and aiogram polling logs from the bot. Use Ctrl+C to stop the bot. Use `docker compose stop db` to stop PostgreSQL and retain the data volume. If port 55432 is already in use, set a free `POSTGRES_PORT` and use it in `DATABASE_URL`.
 
 ## Configure managers
 
 Send `/start` or `/menu` in a private chat with the bot to find your numeric Telegram ID. Put one or more IDs in `MANAGER_TELEGRAM_IDS` in `.env`, separated by commas, then restart the bot. Managers gain challenger permissions and access to **Users & roles**. An empty setting allows ordinary registration with no manager access.
 
-Suspension blocks access even when an account is later added to the manager list. An active manager can restore a previously suspended account. Challenge and Settings buttons are visible according to role and indicate when their feature is still pending.
+Suspension blocks access even when an account is later added to the manager list. An active manager can restore a previously suspended account. Managers can manage challenges from **All challenges**.
 
 ## Automated checks
 
@@ -64,7 +64,7 @@ $env:TEST_DATABASE_URL = $appDatabaseUrl -replace '/challenge_bot$', '/challenge
 try { uv run --locked pytest } finally { Remove-Item Env:TEST_DATABASE_URL }
 ```
 
-The settings and Telegram routing tests run without a live token. The PostgreSQL tests exercise registration, authorization, suspension, audit records, and concurrent grants.
+The automated tests use simulated Telegram updates. The PostgreSQL tests cover roles, audit records, persistent drafts, ownership, validation, publishing, and cancellation. Unit tests cover challenge-local midnight and partial weeks.
 
 If pytest reports a Windows permissions error for its temporary directory, choose a fresh one explicitly.
 
@@ -73,9 +73,20 @@ $pytestTemp = Join-Path ([System.IO.Path]::GetTempPath()) ("challenge-bot-pytest
 uv run --locked pytest --basetemp $pytestTemp
 ```
 
-## Manual acceptance
+## Manual acceptance for challenges
 
-1. Stop the old bot process, run `uv run --locked alembic upgrade head`, then start the bot. Confirm that Alembic reports `0002_user_roles (head)`. The same upgrade works on the existing Increment 0 database.
+1. Stop the old bot process, run the setup commands above, and confirm `0003_challenges (head)`. Use an active challenger or manager account and open **Create challenge** in a private chat.
+2. Enter a name and skip the description. Send an invalid start date such as `2030-02-30`, then choose a valid start date at least two days ahead and an end date one week later. Choose the default timezone. Send capacity `501` and verify it is rejected, then enter `25`.
+3. Add an activity named `Read`, with unit `pages`, **Daily** frequency, target `100`, and quick amounts `25, 50, 100`. Stop the bot with Ctrl+C and restart it. Open **Manage challenges** from `/menu` and confirm the draft, dates, capacity, and activity survived.
+4. Tap **Add activity**. Try the name `read` and verify it is rejected as a duplicate. Enter `Journal`, unit `entries`, **Weekly** frequency, and use target `1` with preset `1`. Try target `0` before the valid value to check validation. Open an activity to edit or remove it. Confirm a removal only for an activity you want to delete.
+5. Tap **Preview & publish** and review the details. Use **Back to challenge** once and verify the status is still **Draft**. Open the preview again, tap **Confirm**, and verify the one-time access code, public challenge code, and invite link. Reopen the challenge and confirm the status is **Registration**, the invite is still visible, and dates and activities are read-only. A manager should see it under **All challenges**. Discovery and invite opening are part of Increment 3.
+6. While registration is open, confirm you can increase capacity and rotate the access code. Rotation should keep the public code and invite link. Confirm **Cancel challenge**, then reopen it and verify the **Cancelled** status and saved activities. Use a second draft to verify **Delete draft** asks for confirmation.
+
+Each completed challenge field and finished activity is saved. An activity that is still being entered is temporary. Editing both dates saves them together after the second date is accepted. `/start` and `/cancel` clear the current prompt, and the draft remains accessible from **Manage challenges**.
+
+## Roles regression acceptance
+
+1. Start the bot on the current migration head using the setup above. The migration preserves registered users and roles from earlier increments.
 2. Use three Telegram accounts A, B, and C. From each, send `/start` in the bot's private chat and note the Telegram ID shown. Set `MANAGER_TELEGRAM_IDS` to A's ID and restart the bot. Send `/menu` from all three accounts. A should see **Users & roles**, **All challenges**, and the challenger buttons. B and C should see the participant menu.
 3. From A, open **Users & roles** and verify all three accounts are listed. Tap **Find by Telegram ID** and send B's ID. Tap **Grant challenger**, then **Go back** and verify B is still a participant. Repeat and tap **Confirm**. Send `/menu` from B and confirm **Manage challenges** and **Create challenge** appear. C should still have the participant menu.
 4. Leave B's challenger menu open. From A, open B's profile and confirm **Revoke challenger**. On B's old menu, tap **Create challenge** and expect a permission denial. Send `/menu` from B and confirm the challenger buttons are gone.
@@ -95,4 +106,4 @@ uv run --locked pytest --basetemp $pytestTemp
 
 Use a persistent PostgreSQL service and set `DATABASE_URL` and `BOT_TOKEN` in the host's secret store. Use the same locked Python dependencies, apply `uv run --locked alembic upgrade head` before launch, and run one `uv run --locked python -m challenge_bot` process per token. Stop the old polling process before starting its replacement.
 
-Downgrading to `0001_create_users` removes the challenger and suspension fields and drops audit history. Downgrading to `base` also drops users. Verify downgrades only on disposable databases. Before applying schema changes to a database with user data, take a backup. Prefer a corrective upgrade for a forward fix, or restore the backup to a separate database and verify it before switching the bot over.
+Downgrading to `0002_user_roles` drops challenges and activities. Downgrading to `0001_create_users` also removes role fields and audit history, and downgrading to `base` drops users. Verify downgrades only on disposable databases. Before applying schema changes to a database with user data, take a backup. Prefer a corrective upgrade for a forward fix, or restore the backup to a separate database and verify it before switching the bot over.
