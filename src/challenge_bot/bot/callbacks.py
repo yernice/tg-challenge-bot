@@ -5,6 +5,7 @@ from aiogram.filters.callback_data import CallbackData
 from pydantic import Field
 
 from challenge_bot.domain.challenges import ActivityField, ChallengeAction, ChallengeField
+from challenge_bot.domain.memberships import MembershipTab
 from challenge_bot.domain.users import MAX_TELEGRAM_ID, Role, RoleAction
 
 type TelegramId = Annotated[int, Field(gt=0, le=MAX_TELEGRAM_ID)]
@@ -62,6 +63,7 @@ class ConfirmRoleChange(CallbackData, prefix="confirm_role"):
 CHALLENGE_MENU_ACTIONS = frozenset(
     {MenuAction.CREATE_CHALLENGE, MenuAction.MANAGE_CHALLENGES, MenuAction.ALL_CHALLENGES}
 )
+ENROLLMENT_MENU_ACTIONS = frozenset({MenuAction.FIND_CHALLENGE, MenuAction.MY_CHALLENGES})
 
 
 class ChallengeList(CallbackData, prefix="cl"):
@@ -114,3 +116,48 @@ class InputChoice(StrEnum):
 class WizardChoice(CallbackData, prefix="wc"):
     token: Nonce
     choice: InputChoice
+
+
+class EnrollmentAction(StrEnum):
+    VIEW = "view"
+    JOIN = "join"
+    WITHDRAW = "leave"
+
+
+class EnrollmentPanel(CallbackData, prefix="en"):
+    action: EnrollmentAction
+    challenge_id: RecordId
+
+
+type PageNumber = Annotated[int, Field(ge=0, le=2_147_483_647)]
+
+
+class DiscoveryPage(CallbackData, prefix="dp"):
+    token: Nonce
+    page: PageNumber
+
+
+class MembershipPage(CallbackData, prefix="mp"):
+    tab: MembershipTab
+    page: PageNumber = 0
+
+
+class RosterPage(CallbackData, prefix="rp"):
+    challenge_id: RecordId
+    page: PageNumber = 0
+
+
+class ProposeRemoval(CallbackData, prefix="pr"):
+    challenge_id: RecordId
+    membership_id: RecordId
+
+
+class EnrollmentDecision(StrEnum):
+    PRIVACY = "privacy"
+    SKIP_REASON = "skip_reason"
+    END = "end"
+
+
+class EnrollmentChoice(CallbackData, prefix="ec"):
+    action: EnrollmentDecision
+    token: Nonce

@@ -292,7 +292,7 @@ async def test_telegram_wizard_resumes_saved_draft_and_reveals_code_once(
         await press("Reading Club")
         review = sent[-1]
         assert isinstance(review, EditMessageText)
-        assert "Read · Daily 100 pages" in review.text and "Capacity: 25" in review.text
+        assert "Read\n\n- Daily pages\n- Goal 100" in review.text and "Capacity: 25" in review.text
         await press(strings.ADD_ACTIVITY)
         await send("Journal")
         await press(strings.SKIP)
@@ -311,7 +311,8 @@ async def test_telegram_wizard_resumes_saved_draft_and_reveals_code_once(
         await press(strings.BACK_TO_CHALLENGE)
         review = sent[-1]
         assert isinstance(review, EditMessageText)
-        assert "Journal · Weekly 1 entries" in review.text and "Access code:" not in review.text
+        assert "Journal\n\n- Weekly entries\n- Goal 1" in review.text
+        assert "Access code:" not in review.text
         await send(confirm_data, callback=True)
         answer = sent[-1]
         assert isinstance(answer, AnswerCallbackQuery) and answer.text == texts.EXPIRED_CONFIRMATION

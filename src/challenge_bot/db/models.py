@@ -19,6 +19,7 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 from sqlalchemy.types import Integer
 
 from challenge_bot.domain.challenges import ChallengeStatus, Frequency
+from challenge_bot.domain.memberships import MembershipStatus
 
 
 class Base(DeclarativeBase):
@@ -127,3 +128,46 @@ class Activity(Base):
     target: Mapped[int]
     quick_amounts: Mapped[list[int]] = mapped_column(ARRAY(Integer))
     sort_order: Mapped[int]
+
+
+class Membership(Base):
+    __tablename__ = "memberships"
+    __table_args__ = (
+        UniqueConstraint("challenge_id", "user_id", name="uq_memberships_challenge_user"),
+        CheckConstraint("(status = 'JOINED') = (ended_at IS NULL)", name="ck_memberships_ended_at"),
+        CheckConstraint("ended_at >= joined_at", name="ck_memberships_date_order"),
+        CheckConstraint("char_length(removal_reason) <= 300", name="ck_memberships_reason"),
+        CheckConstraint(
+            "status = 'REMOVED' OR removal_reason IS NULL", name="ck_memberships_removed"
+        ),
+        Index("ix_memberships_challenge_status", "challenge_id", "status"),
+        Index("ix_memberships_user_status", "user_id", "status"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    challenge_id: Mapped[int] = mapped_column(ForeignKey("challenges.id"))
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    status: Mapped[MembershipStatus] = mapped_column(
+        Enum(MembershipStatus, name="membership_status", native_enum=False, create_constraint=True),
+        server_default=MembershipStatus.JOINED.value,
+    )
+    joined_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    muted: Mapped[bool] = mapped_column(server_default=false())
+    removal_reason: Mapped[str | None] = mapped_column(Text)
+    revision: Mapped[int] = mapped_column(BigInteger, server_default=text("0"))
+
+
+class AccessAttempt(Base):
+    __tablename__ = "access_attempts"
+    __table_args__ = (
+        Index("ix_access_attempts_user_time", "user_id", "attempted_at"),
+        Index("ix_access_attempts_user_challenge_time", "user_id", "challenge_id", "attempted_at"),
+        Index("ix_access_attempts_expiry", "attempted_at", "id"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    challenge_id: Mapped[int] = mapped_column(ForeignKey("challenges.id"))
+    attempted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    accepted: Mapped[bool] = mapped_column(server_default=false())

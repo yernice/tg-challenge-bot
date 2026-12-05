@@ -1,7 +1,7 @@
 from aiogram.types import InlineKeyboardMarkup
 
 from challenge_bot.bot import challenge_texts as strings
-from challenge_bot.bot import keyboards, texts
+from challenge_bot.bot import enrollment_texts, keyboards, texts
 from challenge_bot.bot.callbacks import (
     ChallengeList,
     ChallengePanel,
@@ -11,6 +11,7 @@ from challenge_bot.bot.callbacks import (
     InputChoice,
     PanelAction,
     ProposeChallenge,
+    RosterPage,
     WizardChoice,
 )
 from challenge_bot.bot.states import DraftPrompt
@@ -151,6 +152,8 @@ def review(challenge: ChallengeDetails) -> InlineKeyboardMarkup:
                 )
             ]
         )
+    if lifecycle != Lifecycle.DRAFT:
+        rows.append([button(enrollment_texts.PARTICIPANTS, RosterPage(challenge_id=challenge_id))])
     rows.extend(keyboards.main_menu_link().inline_keyboard)
     return InlineKeyboardMarkup(inline_keyboard=rows)
 

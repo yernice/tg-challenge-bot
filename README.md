@@ -1,6 +1,6 @@
 # Telegram Challenge Bot
 
-The bot registers Telegram users, lets managers administer roles, and lets challengers create and publish private challenges with daily or weekly activities. The implementation plan is in [SPEC.md](SPEC.md).
+The bot lets challengers publish private challenges with daily or weekly activities. Participants can find upcoming challenges, review the privacy disclosure, and join with an access code. The implementation plan is in [SPEC.md](SPEC.md).
 
 ## Run locally on Windows
 
@@ -31,7 +31,7 @@ The bot registers Telegram users, lets managers administer roles, and lets chall
    uv run --locked python -m challenge_bot
    ```
 
-   Expect `0003_challenges (head)` from Alembic, then `Connected to PostgreSQL` and aiogram polling logs from the bot. Use Ctrl+C to stop the bot. Use `docker compose stop db` to stop PostgreSQL and retain the data volume. If port 55432 is already in use, set a free `POSTGRES_PORT` and use it in `DATABASE_URL`.
+   Expect `0004_enrollment (head)` from Alembic, then `Connected to PostgreSQL` and aiogram polling logs from the bot. Use Ctrl+C to stop the bot. Use `docker compose stop db` to stop PostgreSQL and retain the data volume. If port 55432 is already in use, set a free `POSTGRES_PORT` and use it in `DATABASE_URL`.
 
 ## Configure managers
 
@@ -64,7 +64,7 @@ $env:TEST_DATABASE_URL = $appDatabaseUrl -replace '/challenge_bot$', '/challenge
 try { uv run --locked pytest } finally { Remove-Item Env:TEST_DATABASE_URL }
 ```
 
-The automated tests use simulated Telegram updates. The PostgreSQL tests cover roles, audit records, persistent drafts, ownership, validation, publishing, and cancellation. Unit tests cover challenge-local midnight and partial weeks.
+The automated tests use simulated Telegram updates. PostgreSQL coverage includes the race for the final seat, password rotation during verification, rate limits, role checks, and persistent drafts and memberships. Unit tests cover challenge-local midnight and partial weeks.
 
 If pytest reports a Windows permissions error for its temporary directory, choose a fresh one explicitly.
 
@@ -73,13 +73,24 @@ $pytestTemp = Join-Path ([System.IO.Path]::GetTempPath()) ("challenge-bot-pytest
 uv run --locked pytest --basetemp $pytestTemp
 ```
 
-## Manual acceptance for challenges
+## Manual acceptance for enrollment
 
-1. Stop the old bot process, run the setup commands above, and confirm `0003_challenges (head)`. Use an active challenger or manager account and open **Create challenge** in a private chat.
+1. Stop the old bot, follow the setup commands above, and verify `0004_enrollment (head)`. As an active challenger or manager, publish a challenge starting at least two days ahead with capacity `2`. Save the invite link and private access code locally.
+2. On a second Telegram account, open the invite link in the bot's private chat. Check the challenge details, dates, activity targets, and the notice explaining who can see individual progress. Confirm that the account still has no membership under **My challenges**.
+3. Open the invite again, tap **Review privacy & join**, then **I understand**. Try one wrong code and check the generic error. Enter the correct code and check the joined confirmation. If Telegram permits deletion, the code message should disappear.
+4. From a third account, open **Find challenge** and search for part of the name in different casing or enter the public challenge code. Join to fill the second seat. Check that the owner sees **Full** in search results and both accounts under **Manage challenges → Participants**. Restart the bot and confirm both accounts still see the challenge under **My challenges → Upcoming**.
+5. On the second account, tap **Withdraw** and confirm. Check that a seat opens, then rejoin with the code before the start date. From the owner account, open **Participants** and remove the second account with an optional reason. Verify the third account is still joined, and the second account sees **Removed** on its membership and cannot rejoin.
+6. On the third account, withdraw. Rotate the access code as the owner. Check that the invite link stays the same, the old code is rejected, and the new code works from a fresh join prompt.
+
+The code prompt applies a limit of five unsuccessful or in-flight attempts per challenge and 15 per account across challenges within 15 minutes. The bot uses the same response for a rejected code and for rate limiting. Expired records stop counting automatically and are pruned during later eligible attempts. Users can run `/privacy` in a private chat to review data and visibility.
+
+## Challenges regression acceptance
+
+1. Start the bot on the current migration head. Use an active challenger or manager account and open **Create challenge** in a private chat.
 2. Enter a name and skip the description. Send an invalid start date such as `2030-02-30`, then choose a valid start date at least two days ahead and an end date one week later. Choose the default timezone. Send capacity `501` and verify it is rejected, then enter `25`.
 3. Add an activity named `Read`, with unit `pages`, **Daily** frequency, target `100`, and quick amounts `25, 50, 100`. Stop the bot with Ctrl+C and restart it. Open **Manage challenges** from `/menu` and confirm the draft, dates, capacity, and activity survived.
 4. Tap **Add activity**. Try the name `read` and verify it is rejected as a duplicate. Enter `Journal`, unit `entries`, **Weekly** frequency, and use target `1` with preset `1`. Try target `0` before the valid value to check validation. Open an activity to edit or remove it. Confirm a removal only for an activity you want to delete.
-5. Tap **Preview & publish** and review the details. Use **Back to challenge** once and verify the status is still **Draft**. Open the preview again, tap **Confirm**, and verify the one-time access code, public challenge code, and invite link. Reopen the challenge and confirm the status is **Registration**, the invite is still visible, and dates and activities are read-only. A manager should see it under **All challenges**. Discovery and invite opening are part of Increment 3.
+5. Tap **Preview & publish** and review the details. Use **Back to challenge** once and verify the status is still **Draft**. Open the preview again, tap **Confirm**, and verify the one-time access code, public challenge code, and invite link. Reopen the challenge and confirm the status is **Registration**, the invite is still visible, and dates and activities are read-only. A manager should see it under **All challenges**.
 6. While registration is open, confirm you can increase capacity and rotate the access code. Rotation should keep the public code and invite link. Confirm **Cancel challenge**, then reopen it and verify the **Cancelled** status and saved activities. Use a second draft to verify **Delete draft** asks for confirmation.
 
 Each completed challenge field and finished activity is saved. An activity that is still being entered is temporary. Editing both dates saves them together after the second date is accepted. `/start` and `/cancel` clear the current prompt, and the draft remains accessible from **Manage challenges**.
@@ -99,11 +110,11 @@ Each completed challenge field and finished activity is saved. An activity that 
    docker compose exec -T db psql -U challenge_bot -d challenge_bot -c 'SELECT e.action, a.telegram_id AS actor, t.telegram_id AS target, e.created_at FROM audit_events e JOIN users a ON a.id = e.actor_user_id JOIN users t ON t.id = e.target_id WHERE e.target_type = $$user$$ ORDER BY e.id'
    ```
 
-8. Add the test bot to a temporary group. Send `/start@YourTestBotUsername` and `/menu@YourTestBotUsername` using the actual bot username. Confirm the bot stays silent. In a private chat, `/help` should list all four commands, and `/cancel` should clear any pending lookup or confirmation.
+8. Add the test bot to a temporary group. Send `/start@YourTestBotUsername` and `/menu@YourTestBotUsername` using the actual bot username. Confirm the bot stays silent. In a private chat, `/help` should list the commands, and `/cancel` should clear any pending lookup or confirmation.
 9. Run the lint and test commands above. Before committing the accepted increment, run `git check-ignore .env` and review the staged file list.
 
 ## Production configuration and migrations
 
 Use a persistent PostgreSQL service and set `DATABASE_URL` and `BOT_TOKEN` in the host's secret store. Use the same locked Python dependencies, apply `uv run --locked alembic upgrade head` before launch, and run one `uv run --locked python -m challenge_bot` process per token. Stop the old polling process before starting its replacement.
 
-Downgrading to `0002_user_roles` drops challenges and activities. Downgrading to `0001_create_users` also removes role fields and audit history, and downgrading to `base` drops users. Verify downgrades only on disposable databases. Before applying schema changes to a database with user data, take a backup. Prefer a corrective upgrade for a forward fix, or restore the backup to a separate database and verify it before switching the bot over.
+Downgrading to `0003_challenges` drops memberships and access-attempt history. Downgrading further removes the related challenge and user data. Verify downgrades only on disposable databases. Before applying schema changes to a database with user data, take a backup. Prefer a corrective upgrade for a forward fix, or restore the backup to a separate database and verify it before switching the bot over.
