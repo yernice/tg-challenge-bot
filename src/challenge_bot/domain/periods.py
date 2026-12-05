@@ -18,6 +18,11 @@ def current_period(
     today = now.astimezone(ZoneInfo(timezone)).date()
     if not start <= today <= end:
         return None
+    return period_containing(start, end, frequency, today)
+
+
+def period_containing(start: date, end: date, frequency: Frequency, today: date) -> Period:
+    """Return the clipped period containing a date inside the challenge."""
     if frequency == Frequency.DAILY:
         return Period(today, today + timedelta(days=1))
     elapsed = min(today.weekday(), (today - start).days)

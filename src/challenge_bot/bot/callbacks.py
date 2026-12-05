@@ -12,6 +12,7 @@ from challenge_bot.domain.challenges import (
     ChallengeField,
 )
 from challenge_bot.domain.memberships import MembershipTab
+from challenge_bot.domain.stats import ReportScope, StatsAudience
 from challenge_bot.domain.users import MAX_TELEGRAM_ID, Role, RoleAction
 
 type TelegramId = Annotated[int, Field(gt=0, le=MAX_TELEGRAM_ID)]
@@ -205,3 +206,18 @@ class QuickProgress(CallbackData, prefix="pq"):
 class UndoProgress(CallbackData, prefix="pu"):
     challenge_id: RecordId
     entry_id: RecordId
+
+
+class StatsPanel(CallbackData, prefix="sv"):
+    challenge_id: RecordId
+    audience: StatsAudience
+    scope: ReportScope = ReportScope.CURRENT
+    subject: OptionalRecordId = 0
+    month: Annotated[int, Field(ge=0, le=date.max.toordinal())] = 0
+
+
+class StatsHistory(CallbackData, prefix="sh"):
+    key: RecordId
+    activity_id: RecordId
+    audience: StatsAudience
+    page: PageNumber = 0
