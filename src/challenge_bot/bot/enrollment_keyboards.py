@@ -1,0 +1,174 @@
+from collections.abc import Callable
+
+from aiogram.filters.callback_data import CallbackData
+from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
+
+from challenge_bot.bot import challenge_texts, keyboards, texts
+from challenge_bot.bot import enrollment_texts as strings
+from challenge_bot.bot.callbacks import (
+    ChallengePanel,
+    DiscoveryPage,
+    EnrollmentAction,
+    EnrollmentChoice,
+    EnrollmentDecision,
+    EnrollmentPanel,
+    MembershipPage,
+    MenuAction,
+    PanelAction,
+    ProposeRemoval,
+    RosterPage,
+)
+from challenge_bot.bot.states import EndMembership
+from challenge_bot.domain.challenges import ChallengeSummary, Lifecycle
+from challenge_bot.domain.memberships import (
+    DiscoveryResult,
+    EnrollmentDetails,
+    MembershipStatus,
+    MembershipTab,
+    ParticipantEntry,
+)
+
+button = keyboards.button
+
+
+def _pagination(
+    page: int, has_next: bool, build: Callable[[int], CallbackData]
+) -> list[list[InlineKeyboardButton]]:
+    row = []
+    if page:
+        row.append(button(texts.PREVIOUS_PAGE, build(page - 1)))
+    if has_next:
+        row.append(button(texts.NEXT_PAGE, build(page + 1)))
+    return [row] if row else []
+
+
+def _open(challenge_id: int) -> EnrollmentPanel:
+    return EnrollmentPanel(action=EnrollmentAction.VIEW, challenge_id=challenge_id)
+
+
+def search(
+    results: list[DiscoveryResult], token: str, page: int, has_next: bool
+) -> InlineKeyboardMarkup:
+    rows = []
+    for result in results:
+        label = f"{challenge_texts.one_line(result.challenge.name)[:32]} · {result.code}"
+        if result.full:
+            label += f" · {strings.FULL}"
+        rows.append([button(label, _open(result.challenge.id))])
+    rows.extend(_pagination(page, has_next, lambda p: DiscoveryPage(token=token, page=p)))
+    rows.append([keyboards.menu_button(MenuAction.FIND_CHALLENGE, label=strings.NEW_SEARCH)])
+    rows.extend(keyboards.main_menu_link().inline_keyboard)
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def my_challenges(
+    summaries: list[ChallengeSummary], tab: MembershipTab, page: int, has_next: bool
+) -> InlineKeyboardMarkup:
+    rows = [
+        [button(challenge_texts.one_line(item.name)[:50], _open(item.id))] for item in summaries
+    ]
+    rows.extend(_pagination(page, has_next, lambda p: MembershipPage(tab=tab, page=p)))
+    rows.append(
+        [button(label, MembershipPage(tab=item)) for item, label in strings.TAB_LABELS.items()]
+    )
+    rows.extend(keyboards.main_menu_link().inline_keyboard)
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def detail(view: EnrollmentDetails) -> InlineKeyboardMarkup:
+    summary = view.challenge.summary
+    status = view.membership.status if view.membership else None
+    rows = []
+    if (
+        not view.full
+        and summary.lifecycle == Lifecycle.REGISTRATION
+        and status in (None, MembershipStatus.WITHDRAWN)
+    ):
+        rows.append(
+            [
+                button(
+                    strings.JOIN,
+                    EnrollmentPanel(action=EnrollmentAction.JOIN, challenge_id=summary.id),
+                )
+            ]
+        )
+    if status == MembershipStatus.JOINED and summary.lifecycle in (
+        Lifecycle.REGISTRATION,
+        Lifecycle.ACTIVE,
+    ):
+        rows.append(
+            [
+                button(
+                    strings.WITHDRAW,
+                    EnrollmentPanel(action=EnrollmentAction.WITHDRAW, challenge_id=summary.id),
+                )
+            ]
+        )
+    rows.extend(keyboards.main_menu_link().inline_keyboard)
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def privacy(challenge_id: int, token: str) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                button(
+                    strings.ACKNOWLEDGE,
+                    EnrollmentChoice(action=EnrollmentDecision.PRIVACY, token=token),
+                )
+            ],
+            [button(strings.BACK_TO_DETAILS, _open(challenge_id))],
+        ]
+    )
+
+
+def back_to_detail(challenge_id: int) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[[button(strings.BACK_TO_DETAILS, _open(challenge_id))]]
+    )
+
+
+def roster(
+    summary: ChallengeSummary, entries: list[ParticipantEntry], page: int, has_next: bool
+) -> InlineKeyboardMarkup:
+    rows = []
+    if summary.lifecycle in (Lifecycle.REGISTRATION, Lifecycle.ACTIVE):
+        rows.extend(
+            [
+                button(
+                    f"{strings.REMOVE} · {challenge_texts.one_line(entry.display_name)[:18]}"
+                    f" · {entry.telegram_id}",
+                    ProposeRemoval(challenge_id=summary.id, membership_id=entry.membership.id),
+                )
+            ]
+            for entry in entries
+            if entry.membership.status == MembershipStatus.JOINED
+        )
+    rows.extend(_pagination(page, has_next, lambda p: RosterPage(challenge_id=summary.id, page=p)))
+    rows.append(
+        [
+            button(
+                challenge_texts.BACK_TO_CHALLENGE,
+                ChallengePanel(action=PanelAction.VIEW, challenge_id=summary.id),
+            )
+        ]
+    )
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def ending(pending: EndMembership, *, skip_reason: bool = False) -> InlineKeyboardMarkup:
+    if skip_reason:
+        label, action = strings.SKIP_REASON, EnrollmentDecision.SKIP_REASON
+    else:
+        label, action = texts.CONFIRM, EnrollmentDecision.END
+    back: CallbackData = (
+        RosterPage(challenge_id=pending.challenge_id)
+        if pending.removal
+        else _open(pending.challenge_id)
+    )
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [button(label, EnrollmentChoice(action=action, token=pending.token))],
+            [button(texts.GO_BACK, back)],
+        ]
+    )

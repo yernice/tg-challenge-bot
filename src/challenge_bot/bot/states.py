@@ -50,3 +50,35 @@ class PendingChallengeAction:
     revision: int
     action: ChallengeAction
     activity_id: int = 0
+
+
+class EnrollmentInput(StatesGroup):
+    search = State()
+    privacy = State()
+    access_code = State()
+    removal_reason = State()
+    confirm_end = State()
+
+
+@dataclass(frozen=True, slots=True)
+class SearchSession:
+    token: str
+    query: str
+
+
+@dataclass(frozen=True, slots=True)
+class JoinPrompt:
+    token: str
+    challenge_id: int
+    password_version: int
+
+
+@dataclass(frozen=True, slots=True)
+class EndMembership:
+    token: str
+    challenge_id: int
+    membership_id: int
+    revision: int
+    subject: str
+    removal: bool = False
+    reason: str = ""

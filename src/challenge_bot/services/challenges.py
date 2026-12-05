@@ -69,7 +69,7 @@ class ChallengeService:
                 updated_at=now,
             )
             await ChallengesRepository(session).add(challenge)
-            return self._details(challenge, [], now)
+            return self.describe(challenge, [], now)
 
     async def list_challenges(
         self, actor_id: int, *, all_owners: bool, page: int
@@ -81,13 +81,13 @@ class ChallengeService:
                 None if all_owners else actor, page * PAGE_SIZE, PAGE_SIZE + 1
             )
             now = self._clock()
-            return [self._summary(row, now) for row in challenges[:PAGE_SIZE]], (
+            return [self.summarize(row, now) for row in challenges[:PAGE_SIZE]], (
                 len(challenges) > PAGE_SIZE
             )
 
     async def get_challenge(self, actor_id: int, challenge_id: int) -> ChallengeDetails:
         async with self._managed(actor_id, challenge_id) as (repository, challenge):
-            return self._details(
+            return self.describe(
                 challenge, await repository.activities(challenge_id), self._clock()
             )
 
@@ -98,7 +98,7 @@ class ChallengeService:
             now = self._clock()
             allow_increase = (
                 kind == ChallengeField.CAPACITY
-                and self._summary(challenge, now).lifecycle == Lifecycle.REGISTRATION
+                and self.summarize(challenge, now).lifecycle == Lifecycle.REGISTRATION
             )
             if not allow_increase:
                 self._require_draft(challenge)
@@ -115,7 +115,7 @@ class ChallengeService:
                 validate_dates(challenge.start_date, parsed)
             setattr(challenge, kind.value, parsed)
             self._touch(challenge, now)
-            return self._details(challenge, await repository.activities(challenge_id), now)
+            return self.describe(challenge, await repository.activities(challenge_id), now)
 
     async def set_dates(
         self, actor_id: int, challenge_id: int, start: str, end: str
@@ -127,7 +127,7 @@ class ChallengeService:
             challenge.start_date, challenge.end_date = start_date, end_date
             now = self._clock()
             self._touch(challenge, now)
-            return self._details(challenge, await repository.activities(challenge_id), now)
+            return self.describe(challenge, await repository.activities(challenge_id), now)
 
     async def add_activity(
         self, actor_id: int, challenge_id: int, values: Mapping[ActivityField, str]
@@ -153,7 +153,7 @@ class ChallengeService:
             await repository.add(activity)
             now = self._clock()
             self._touch(challenge, now)
-            return self._details(challenge, [*rows, activity], now)
+            return self.describe(challenge, [*rows, activity], now)
 
     async def edit_activity(
         self, actor_id: int, challenge_id: int, activity_id: int, kind: ActivityField, value: str
@@ -170,7 +170,7 @@ class ChallengeService:
             setattr(activity, kind.value, parsed)
             now = self._clock()
             self._touch(challenge, now)
-            return self._details(challenge, rows, now)
+            return self.describe(challenge, rows, now)
 
     async def remove_activity(
         self, actor_id: int, challenge_id: int, activity_id: int, revision: int
@@ -183,7 +183,7 @@ class ChallengeService:
             await repository.delete_activity(activity)
             now = self._clock()
             self._touch(challenge, now)
-            return self._details(challenge, [row for row in rows if row.id != activity_id], now)
+            return self.describe(challenge, [row for row in rows if row.id != activity_id], now)
 
     async def preview_action(
         self, actor_id: int, challenge_id: int, action: ChallengeAction
@@ -192,7 +192,7 @@ class ChallengeService:
             rows = await repository.activities(challenge_id)
             now = self._clock()
             self._validate_action(challenge, rows, action, now)
-            return self._details(challenge, rows, now)
+            return self.describe(challenge, rows, now)
 
     async def publish(
         self, actor_id: int, challenge_id: int, revision: int, *, rotate: bool = False
@@ -217,7 +217,7 @@ class ChallengeService:
             challenge.password_hash = password_hash
             challenge.password_version += 1
             self._touch(challenge, now)
-            return Publication(self._details(challenge, rows, now), access_code)
+            return Publication(self.describe(challenge, rows, now), access_code)
 
     async def cancel(self, actor_id: int, challenge_id: int, revision: int) -> ChallengeDetails:
         async with self._managed(actor_id, challenge_id, lock=True) as (repository, challenge):
@@ -228,7 +228,7 @@ class ChallengeService:
             challenge.status = ChallengeStatus.CANCELLED
             challenge.cancelled_at = now
             self._touch(challenge, now)
-            return self._details(challenge, rows, now)
+            return self.describe(challenge, rows, now)
 
     async def delete_draft(self, actor_id: int, challenge_id: int, revision: int) -> None:
         async with self._managed(actor_id, challenge_id, lock=True) as (repository, challenge):
@@ -251,7 +251,7 @@ class ChallengeService:
             yield repository, challenge
 
     @staticmethod
-    def _summary(challenge: Challenge, now: datetime) -> ChallengeSummary:
+    def summarize(challenge: Challenge, now: datetime) -> ChallengeSummary:
         return ChallengeSummary(
             challenge.id,
             challenge.name,
@@ -263,8 +263,9 @@ class ChallengeService:
             challenge.timezone,
         )
 
-    def _details(
-        self, challenge: Challenge, rows: list[Activity], now: datetime
+    @classmethod
+    def describe(
+        cls, challenge: Challenge, rows: list[Activity], now: datetime
     ) -> ChallengeDetails:
         activities = tuple(
             ActivityDetails(
@@ -279,7 +280,7 @@ class ChallengeService:
             for row in rows
         )
         return ChallengeDetails(
-            self._summary(challenge, now),
+            cls.summarize(challenge, now),
             challenge.description,
             challenge.capacity,
             challenge.code,
@@ -328,13 +329,13 @@ class ChallengeService:
                 if challenge.start_date <= now.astimezone(ZoneInfo(challenge.timezone)).date():
                     raise ChallengeError(ChallengeErrorReason.FUTURE_START)
             case ChallengeAction.CANCEL:
-                if self._summary(challenge, now).lifecycle not in (
+                if self.summarize(challenge, now).lifecycle not in (
                     Lifecycle.REGISTRATION,
                     Lifecycle.ACTIVE,
                 ):
                     raise ChallengeError(ChallengeErrorReason.CANNOT_CANCEL)
             case ChallengeAction.ROTATE:
-                if self._summary(challenge, now).lifecycle != Lifecycle.REGISTRATION:
+                if self.summarize(challenge, now).lifecycle != Lifecycle.REGISTRATION:
                     raise ChallengeError(ChallengeErrorReason.REGISTRATION_ONLY)
             case ChallengeAction.DELETE | ChallengeAction.REMOVE_ACTIVITY:
                 self._require_draft(challenge)

@@ -38,8 +38,8 @@ def main_menu(profile: UserProfile) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
-def menu_button(action: MenuAction) -> InlineKeyboardButton:
-    return button(texts.MENU_LABELS[action], MenuCallback(action=action))
+def menu_button(action: MenuAction, *, label: str | None = None) -> InlineKeyboardButton:
+    return button(label or texts.MENU_LABELS[action], MenuCallback(action=action))
 
 
 def main_menu_link() -> InlineKeyboardMarkup:

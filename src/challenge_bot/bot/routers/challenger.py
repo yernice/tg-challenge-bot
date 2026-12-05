@@ -22,7 +22,7 @@ from challenge_bot.bot.callbacks import (
     ProposeChallenge,
     WizardChoice,
 )
-from challenge_bot.bot.render import update_panel
+from challenge_bot.bot.render import answer_panel, update_panel
 from challenge_bot.bot.states import (
     ChallengeInput,
     DraftPrompt,
@@ -315,7 +315,7 @@ async def read_input(message: Message, state: FSMContext, challenges: ChallengeS
         await message.answer(strings.STALE_INPUT)
         return
     screen = await _accept(challenges, state, message.from_user.id, prompt, message.text)
-    await message.answer(screen.text, reply_markup=screen.keyboard)
+    await answer_panel(message, screen.text, screen.keyboard)
 
 
 async def _accept(

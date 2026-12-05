@@ -20,6 +20,7 @@ from challenge_bot.bot.callbacks import (
 )
 from challenge_bot.bot.routers import create_router
 from challenge_bot.domain.users import Role, RoleAction, UserError, UserErrorReason, UserProfile
+from challenge_bot.services.memberships import MembershipService
 from challenge_bot.services.users import UserService
 
 TELEGRAM_ID = 4_000_000_001
@@ -100,7 +101,9 @@ async def test_private_commands(
     await state.set_state("example")
     await state.set_data({"temporary_input": True})
 
-    await dispatcher.feed_update(bot, update(command), users=users)
+    await dispatcher.feed_update(
+        bot, update(command), users=users, memberships=AsyncMock(spec=MembershipService)
+    )
 
     request.assert_awaited_once()
     method = request.await_args.args[1]

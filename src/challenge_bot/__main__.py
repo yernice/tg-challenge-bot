@@ -9,6 +9,7 @@ from challenge_bot.bot.routers import create_router
 from challenge_bot.config import Settings
 from challenge_bot.db.session import check_connection, create_engine
 from challenge_bot.services.challenges import ChallengeService
+from challenge_bot.services.memberships import MembershipService
 from challenge_bot.services.users import UserService
 
 logger = logging.getLogger(__name__)
@@ -23,6 +24,7 @@ async def run(settings: Settings) -> None:
         sessions = async_sessionmaker(engine)
         users = UserService(sessions, settings.manager_telegram_ids)
         challenges = ChallengeService(sessions, users, settings.default_timezone)
+        memberships = MembershipService(sessions, users)
         dispatcher = Dispatcher()
         dispatcher.include_router(create_router())
         async with Bot(token=settings.bot_token.get_secret_value()) as bot:
@@ -31,6 +33,7 @@ async def run(settings: Settings) -> None:
                     bot,
                     users=users,
                     challenges=challenges,
+                    memberships=memberships,
                     close_bot_session=False,
                     handle_as_tasks=False,
                 )

@@ -8,6 +8,7 @@ HELP = (
     "/start — Register or refresh your Telegram details.\n"
     "/menu — Open your menu and see your Telegram ID.\n"
     "/help — Show this message.\n"
+    "/privacy — See what the bot stores and who can view it.\n"
     "/cancel — Clear any current input."
 )
 

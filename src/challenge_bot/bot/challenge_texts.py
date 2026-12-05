@@ -113,21 +113,18 @@ def one_line(text: str) -> str:
     return " ".join(text.split())
 
 
-def activity_title(activity: ActivityDetails) -> str:
-    return (
-        f"{one_line(activity.name)} · {activity.frequency.value.title()} "
-        f"{activity.target} {one_line(activity.unit)}"
-    )
+def activity_summary(activity: ActivityDetails) -> str:
+    blocks = [one_line(activity.name)]
+    if activity.description and activity.description.strip():
+        blocks.append(activity.description)
+    frequency = activity.frequency.value.title()
+    blocks.append(f"- {frequency} {one_line(activity.unit)}\n- Goal {activity.target}")
+    return "\n\n".join(blocks)
 
 
 def activity_details(activity: ActivityDetails) -> str:
-    lines = [
-        activity_title(activity),
-        f"Quick amounts: {', '.join(map(str, activity.quick_amounts))}",
-    ]
-    if activity.description:
-        lines.append(activity.description)
-    return "\n".join(lines)
+    quick_amounts = ", ".join(map(str, activity.quick_amounts))
+    return f"{activity_summary(activity)}\n- Quick amounts {quick_amounts}"
 
 
 def invite_link(code: str, bot_username: str) -> str:
@@ -150,9 +147,8 @@ def details(challenge: ChallengeDetails, username: str | None = None) -> str:
         if username and summary.lifecycle == Lifecycle.REGISTRATION:
             lines.append(invite_link(challenge.code, username))
     lines.append("")
-    lines.extend(activity_title(activity) for activity in challenge.activities)
-    if not challenge.activities:
-        lines.append(NO_ACTIVITIES)
+    activities = "\n\n".join(activity_summary(activity) for activity in challenge.activities)
+    lines.append(activities or NO_ACTIVITIES)
     return "\n".join(lines)
 
 
