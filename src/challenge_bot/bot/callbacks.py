@@ -1,10 +1,16 @@
+from datetime import date
 from enum import StrEnum
 from typing import Annotated
 
 from aiogram.filters.callback_data import CallbackData
 from pydantic import Field
 
-from challenge_bot.domain.challenges import ActivityField, ChallengeAction, ChallengeField
+from challenge_bot.domain.challenges import (
+    MAX_AMOUNT,
+    ActivityField,
+    ChallengeAction,
+    ChallengeField,
+)
 from challenge_bot.domain.memberships import MembershipTab
 from challenge_bot.domain.users import MAX_TELEGRAM_ID, Role, RoleAction
 
@@ -120,6 +126,7 @@ class WizardChoice(CallbackData, prefix="wc"):
 
 class EnrollmentAction(StrEnum):
     VIEW = "view"
+    DETAILS = "details"
     JOIN = "join"
     WITHDRAW = "leave"
 
@@ -161,3 +168,40 @@ class EnrollmentDecision(StrEnum):
 class EnrollmentChoice(CallbackData, prefix="ec"):
     action: EnrollmentDecision
     token: Nonce
+
+
+type PeriodOrdinal = Annotated[int, Field(ge=1, le=date.max.toordinal())]
+
+
+class ProgressAction(StrEnum):
+    DASHBOARD = "dashboard"
+    RECENT = "recent"
+
+
+class ProgressPanel(CallbackData, prefix="pp"):
+    challenge_id: RecordId
+    action: ProgressAction = ProgressAction.DASHBOARD
+
+
+class ActivityAction(StrEnum):
+    VIEW = "view"
+    CUSTOM = "custom"
+
+
+class ActivityPanel(CallbackData, prefix="ap"):
+    challenge_id: RecordId
+    activity_id: RecordId
+    period: PeriodOrdinal
+    action: ActivityAction = ActivityAction.VIEW
+
+
+class QuickProgress(CallbackData, prefix="pq"):
+    challenge_id: RecordId
+    activity_id: RecordId
+    period: PeriodOrdinal
+    amount: Annotated[int, Field(ge=1, le=MAX_AMOUNT)]
+
+
+class UndoProgress(CallbackData, prefix="pu"):
+    challenge_id: RecordId
+    entry_id: RecordId

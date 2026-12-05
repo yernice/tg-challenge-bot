@@ -1,6 +1,6 @@
 # Telegram Challenge Bot
 
-The bot lets challengers publish private challenges with daily or weekly activities. Participants can find upcoming challenges, review the privacy disclosure, and join with an access code. The implementation plan is in [SPEC.md](SPEC.md).
+The bot lets challengers publish private challenges with daily or weekly activities. Participants can join with an access code, log progress, and undo their own current-period entries. The implementation plan is in [SPEC.md](SPEC.md).
 
 ## Run locally on Windows
 
@@ -31,7 +31,7 @@ The bot lets challengers publish private challenges with daily or weekly activit
    uv run --locked python -m challenge_bot
    ```
 
-   Expect `0004_enrollment (head)` from Alembic, then `Connected to PostgreSQL` and aiogram polling logs from the bot. Use Ctrl+C to stop the bot. Use `docker compose stop db` to stop PostgreSQL and retain the data volume. If port 55432 is already in use, set a free `POSTGRES_PORT` and use it in `DATABASE_URL`.
+   Expect `0005_progress (head)` from Alembic, then `Connected to PostgreSQL` and aiogram polling logs from the bot. Use Ctrl+C to stop the bot. Use `docker compose stop db` to stop PostgreSQL and retain the data volume. If port 55432 is already in use, set a free `POSTGRES_PORT` and use it in `DATABASE_URL`.
 
 ## Configure managers
 
@@ -64,7 +64,7 @@ $env:TEST_DATABASE_URL = $appDatabaseUrl -replace '/challenge_bot$', '/challenge
 try { uv run --locked pytest } finally { Remove-Item Env:TEST_DATABASE_URL }
 ```
 
-The automated tests use simulated Telegram updates. PostgreSQL coverage includes the race for the final seat, password rotation during verification, rate limits, role checks, and persistent drafts and memberships. Unit tests cover challenge-local midnight and partial weeks.
+The automated tests use simulated Telegram updates. PostgreSQL coverage includes the race for the final seat, access-code rotation, progress replay protection, concurrent logging and undo, and stale period buttons. Unit tests cover amount parsing, challenge-local midnight, and partial weeks.
 
 If pytest reports a Windows permissions error for its temporary directory, choose a fresh one explicitly.
 
@@ -73,9 +73,68 @@ $pytestTemp = Join-Path ([System.IO.Path]::GetTempPath()) ("challenge-bot-pytest
 uv run --locked pytest --basetemp $pytestTemp
 ```
 
-## Manual acceptance for enrollment
+## Manual acceptance for progress
 
-1. Stop the old bot, follow the setup commands above, and verify `0004_enrollment (head)`. As an active challenger or manager, publish a challenge starting at least two days ahead with capacity `2`. Save the invite link and private access code locally.
+Use a separate local database for the walkthrough. Stop any bot that uses the same test token before starting this one. Run the database creation command once, from PowerShell at the repository root.
+
+```powershell
+docker compose up -d --wait db
+docker compose exec -T db createdb -U challenge_bot challenge_bot_progress_manual
+$appDatabaseUrl = (Get-Content .env | Where-Object { $_ -like 'DATABASE_URL=*' }) -replace '^DATABASE_URL=', ''
+$env:TEST_DATABASE_URL = $appDatabaseUrl -replace '/challenge_bot$', '/challenge_bot_progress_manual'
+$env:DATABASE_URL = $env:TEST_DATABASE_URL
+uv run --locked alembic upgrade head
+uv run --locked alembic current
+uv run --locked python -m challenge_bot
+```
+
+1. Send `/start` from your test Telegram account. Copy the numeric Telegram ID shown in the menu, then stop the bot with Ctrl+C.
+2. In the same PowerShell window, enter that ID when prompted. The test script uses the configured database to seed an active challenge with a daily target of 100 pages and a weekly target of one journal entry.
+
+   ```powershell
+   $telegramId = Read-Host 'Telegram ID from /start'
+   uv run --locked python tests/manual/seed_progress.py --telegram-id $telegramId
+   uv run --locked python -m challenge_bot
+   ```
+
+3. Open **My challenges**. With one active membership, it goes directly to the dashboard. Tap **Read**, then **+33**. Tap **Add more**, then **+33** again. Use **Add more → +34 remaining** and verify `100/100` with zero remaining.
+4. Tap **Add more → Custom amount**. Send `1.5` and confirm it is rejected. Send `7` and verify `107/100`. Tap **Undo** and verify `100/100` returns.
+5. Open **Activities → Recent entries**. Undo one of the `+33` entries and verify the total drops to `67/100`. Return to **Recent entries** and verify the undone entry no longer appears.
+6. Log the weekly activity once. Stop and restart the bot, then verify the daily and weekly totals are still present. To check a period rollover on a live bot, keep an old daily amount screen open across midnight in the challenge timezone. Press its amount button and verify the dashboard refreshes without adding an entry. Automated tests exercise local midnight and the Sunday-to-Monday boundary.
+
+After the walkthrough, stop the bot and remove the temporary environment overrides in the same terminal.
+
+```powershell
+Remove-Item Env:DATABASE_URL, Env:TEST_DATABASE_URL
+```
+
+### Progress setup in Git Bash
+
+Create the database once using the two Docker commands above. Set the connection variables and start the bot from the same Git Bash terminal.
+
+```bash
+TEST_DATABASE_URL="$(uv run --locked python -c 'from dotenv import dotenv_values; from sqlalchemy.engine import make_url; print(make_url(dotenv_values(".env")["DATABASE_URL"]).set(database="challenge_bot_progress_manual").render_as_string(hide_password=False))')" &&
+  test -n "$TEST_DATABASE_URL" &&
+  export TEST_DATABASE_URL DATABASE_URL="$TEST_DATABASE_URL" &&
+  uv run --locked alembic upgrade head &&
+  uv run --locked python -m challenge_bot
+```
+
+Send `/start` in Telegram, stop the bot with Ctrl+C, and then run these commands in the same terminal to seed the challenge and restart.
+
+```bash
+read -r -p 'Telegram ID from /start ' telegram_id
+uv run --locked python tests/manual/seed_progress.py --telegram-id "$telegram_id" &&
+  uv run --locked python -m challenge_bot
+```
+
+After the walkthrough, stop the bot and run `unset DATABASE_URL TEST_DATABASE_URL` to return to the usual database settings.
+
+The bot limits new submissions to ten per account in five seconds. Individual activity totals come from entries that have not been undone.
+
+## Enrollment regression acceptance
+
+1. Follow the setup commands above on the current migration head. As an active challenger or manager, publish a challenge starting at least two days ahead with capacity `2`. Save the invite link and private access code locally.
 2. On a second Telegram account, open the invite link in the bot's private chat. Check the challenge details, dates, activity targets, and the notice explaining who can see individual progress. Confirm that the account still has no membership under **My challenges**.
 3. Open the invite again, tap **Review privacy & join**, then **I understand**. Try one wrong code and check the generic error. Enter the correct code and check the joined confirmation. If Telegram permits deletion, the code message should disappear.
 4. From a third account, open **Find challenge** and search for part of the name in different casing or enter the public challenge code. Join to fill the second seat. Check that the owner sees **Full** in search results and both accounts under **Manage challenges → Participants**. Restart the bot and confirm both accounts still see the challenge under **My challenges → Upcoming**.
@@ -117,4 +176,4 @@ Each completed challenge field and finished activity is saved. An activity that 
 
 Use a persistent PostgreSQL service and set `DATABASE_URL` and `BOT_TOKEN` in the host's secret store. Use the same locked Python dependencies, apply `uv run --locked alembic upgrade head` before launch, and run one `uv run --locked python -m challenge_bot` process per token. Stop the old polling process before starting its replacement.
 
-Downgrading to `0003_challenges` drops memberships and access-attempt history. Downgrading further removes the related challenge and user data. Verify downgrades only on disposable databases. Before applying schema changes to a database with user data, take a backup. Prefer a corrective upgrade for a forward fix, or restore the backup to a separate database and verify it before switching the bot over.
+Downgrading to `0004_enrollment` drops progress entries and undo history. Downgrading further removes the associated enrollment and challenge data. Verify downgrades only on disposable databases. Before applying schema changes to a database with user data, take a backup. Prefer a corrective upgrade for a forward fix, or restore the backup to a separate database and verify it before switching the bot over.

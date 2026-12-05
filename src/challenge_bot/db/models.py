@@ -171,3 +171,29 @@ class AccessAttempt(Base):
     challenge_id: Mapped[int] = mapped_column(ForeignKey("challenges.id"))
     attempted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     accepted: Mapped[bool] = mapped_column(server_default=false())
+
+
+class ProgressEntry(Base):
+    __tablename__ = "progress_entries"
+    __table_args__ = (
+        UniqueConstraint("source_key", name="uq_progress_entries_source_key"),
+        CheckConstraint("amount BETWEEN 1 AND 1000000", name="ck_progress_entries_amount"),
+        CheckConstraint("undone_at >= recorded_at", name="ck_progress_entries_undo_time"),
+        Index(
+            "ix_progress_entries_member_activity_period",
+            "membership_id",
+            "activity_id",
+            "period_start",
+            postgresql_where=text("undone_at IS NULL"),
+        ),
+        Index("ix_progress_entries_member_recorded", "membership_id", "recorded_at"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    membership_id: Mapped[int] = mapped_column(ForeignKey("memberships.id"))
+    activity_id: Mapped[int] = mapped_column(ForeignKey("activities.id"))
+    amount: Mapped[int]
+    period_start: Mapped[date]
+    recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    undone_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    source_key: Mapped[str] = mapped_column(Text)

@@ -31,6 +31,7 @@ from challenge_bot.domain.memberships import (
 from challenge_bot.domain.users import RoleAction, UserError, UserErrorReason
 from challenge_bot.services.challenges import ChallengeService
 from challenge_bot.services.memberships import AccessTicket, MembershipService
+from challenge_bot.services.progress import ProgressService
 from challenge_bot.services.users import UserService
 
 
@@ -407,7 +408,15 @@ async def test_invite_privacy_code_deletion_and_owner_confirmation(
                 update = Update(update_id=1, callback_query=query)
             else:
                 update = Update(update_id=1, message=message)
-            await dispatcher.feed_update(bot, update, users=scenario.users, memberships=service)
+            await dispatcher.feed_update(
+                bot,
+                update,
+                users=scenario.users,
+                memberships=service,
+                progress=ProgressService(
+                    scenario.sessions, scenario.users, clock=lambda: scenario.now
+                ),
+            )
 
         def data_for(label: str) -> str:
             panel = sent[-1]

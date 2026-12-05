@@ -15,6 +15,7 @@ from challenge_bot.bot.callbacks import (
     MembershipPage,
     MenuAction,
     PanelAction,
+    ProgressPanel,
     ProposeRemoval,
     RosterPage,
 )
@@ -79,6 +80,8 @@ def detail(view: EnrollmentDetails) -> InlineKeyboardMarkup:
     summary = view.challenge.summary
     status = view.membership.status if view.membership else None
     rows = []
+    if status == MembershipStatus.JOINED and summary.lifecycle == Lifecycle.ACTIVE:
+        rows.append([button(strings.ACTIVITY_DASHBOARD, ProgressPanel(challenge_id=summary.id))])
     if (
         not view.full
         and summary.lifecycle == Lifecycle.REGISTRATION

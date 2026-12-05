@@ -23,6 +23,7 @@ from challenge_bot.bot.callbacks import (
     RosterPage,
 )
 from challenge_bot.bot.render import answer_panel, update_panel
+from challenge_bot.bot.routers.progress import dashboard_panel
 from challenge_bot.bot.states import EndMembership, EnrollmentInput, JoinPrompt, SearchSession
 from challenge_bot.domain.challenges import Lifecycle
 from challenge_bot.domain.memberships import (
@@ -33,6 +34,7 @@ from challenge_bot.domain.memberships import (
 )
 from challenge_bot.domain.users import Role
 from challenge_bot.services.memberships import MembershipService, validate_removal_reason
+from challenge_bot.services.progress import ProgressService
 from challenge_bot.services.users import UserService
 
 type Panel = tuple[str, InlineKeyboardMarkup]
@@ -60,6 +62,7 @@ async def menu(
     state: FSMContext,
     memberships: MembershipService,
     users: UserService,
+    progress: ProgressService,
 ) -> None:
     actor = callback.from_user.id
     if callback_data.action == MenuAction.FIND_CHALLENGE:
@@ -68,7 +71,11 @@ async def menu(
         await state.set_state(EnrollmentInput.search)
         panel = strings.SEARCH_PROMPT, keyboards.main_menu_link()
     else:
-        panel = await _my_challenges(memberships, actor, MembershipTab.UPCOMING, 0)
+        challenge_id = await progress.single_active(actor)
+        if challenge_id is not None:
+            panel = await dashboard_panel(progress, actor, challenge_id)
+        else:
+            panel = await _my_challenges(memberships, actor, MembershipTab.UPCOMING, 0)
         await state.clear()
     await update_panel(callback, bot, *panel)
 
@@ -138,13 +145,22 @@ async def open_challenge(
     bot: Bot,
     state: FSMContext,
     memberships: MembershipService,
+    progress: ProgressService,
 ) -> None:
     actor, challenge_id = callback.from_user.id, callback_data.challenge_id
     match callback_data.action:
-        case EnrollmentAction.VIEW:
+        case EnrollmentAction.VIEW | EnrollmentAction.DETAILS:
             view = await memberships.details(actor, challenge_id=challenge_id)
             await state.clear()
-            panel = strings.details(view), keys.detail(view)
+            if (
+                callback_data.action == EnrollmentAction.VIEW
+                and view.challenge.summary.lifecycle == Lifecycle.ACTIVE
+                and view.membership is not None
+                and view.membership.status == MembershipStatus.JOINED
+            ):
+                panel = await dashboard_panel(progress, actor, challenge_id)
+            else:
+                panel = strings.details(view), keys.detail(view)
         case EnrollmentAction.JOIN:
             version = await memberships.join_offer(actor, challenge_id)
             prompt = JoinPrompt(token_urlsafe(12), challenge_id, version)
