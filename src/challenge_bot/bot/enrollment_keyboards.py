@@ -3,7 +3,7 @@ from collections.abc import Callable
 from aiogram.filters.callback_data import CallbackData
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
-from challenge_bot.bot import challenge_texts, keyboards, texts
+from challenge_bot.bot import challenge_texts, keyboards, stats_texts, texts
 from challenge_bot.bot import enrollment_texts as strings
 from challenge_bot.bot.callbacks import (
     ChallengePanel,
@@ -18,6 +18,7 @@ from challenge_bot.bot.callbacks import (
     ProgressPanel,
     ProposeRemoval,
     RosterPage,
+    StatsPanel,
 )
 from challenge_bot.bot.states import EndMembership
 from challenge_bot.domain.challenges import ChallengeSummary, Lifecycle
@@ -28,6 +29,7 @@ from challenge_bot.domain.memberships import (
     MembershipTab,
     ParticipantEntry,
 )
+from challenge_bot.domain.stats import StatsAudience
 
 button = keyboards.button
 
@@ -82,6 +84,21 @@ def detail(view: EnrollmentDetails) -> InlineKeyboardMarkup:
     rows = []
     if status == MembershipStatus.JOINED and summary.lifecycle == Lifecycle.ACTIVE:
         rows.append([button(strings.ACTIVITY_DASHBOARD, ProgressPanel(challenge_id=summary.id))])
+    if status is not None:
+        report_links = [
+            button(
+                stats_texts.PERSONAL,
+                StatsPanel(challenge_id=summary.id, audience=StatsAudience.PERSONAL),
+            )
+        ]
+        if status == MembershipStatus.JOINED:
+            report_links.append(
+                button(
+                    stats_texts.TEAM,
+                    StatsPanel(challenge_id=summary.id, audience=StatsAudience.TEAM),
+                )
+            )
+        rows.append(report_links)
     if (
         not view.full
         and summary.lifecycle == Lifecycle.REGISTRATION
@@ -135,18 +152,29 @@ def roster(
     summary: ChallengeSummary, entries: list[ParticipantEntry], page: int, has_next: bool
 ) -> InlineKeyboardMarkup:
     rows = []
-    if summary.lifecycle in (Lifecycle.REGISTRATION, Lifecycle.ACTIVE):
-        rows.extend(
-            [
+    for entry in entries:
+        name = challenge_texts.one_line(entry.display_name)[:24]
+        actions = [
+            button(
+                f"{name} · {stats_texts.MEMBER}",
+                StatsPanel(
+                    challenge_id=summary.id,
+                    audience=StatsAudience.MEMBER,
+                    subject=entry.membership.id,
+                ),
+            )
+        ]
+        if (
+            summary.lifecycle in (Lifecycle.REGISTRATION, Lifecycle.ACTIVE)
+            and entry.membership.status == MembershipStatus.JOINED
+        ):
+            actions.append(
                 button(
-                    f"{strings.REMOVE} · {challenge_texts.one_line(entry.display_name)[:18]}"
-                    f" · {entry.telegram_id}",
+                    strings.REMOVE,
                     ProposeRemoval(challenge_id=summary.id, membership_id=entry.membership.id),
                 )
-            ]
-            for entry in entries
-            if entry.membership.status == MembershipStatus.JOINED
-        )
+            )
+        rows.append(actions)
     rows.extend(_pagination(page, has_next, lambda p: RosterPage(challenge_id=summary.id, page=p)))
     rows.append(
         [

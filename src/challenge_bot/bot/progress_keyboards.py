@@ -1,6 +1,6 @@
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
-from challenge_bot.bot import enrollment_texts, progress_texts, texts
+from challenge_bot.bot import enrollment_texts, progress_texts, stats_texts, texts
 from challenge_bot.bot.callbacks import (
     ActivityAction,
     ActivityPanel,
@@ -10,6 +10,7 @@ from challenge_bot.bot.callbacks import (
     ProgressAction,
     ProgressPanel,
     QuickProgress,
+    StatsPanel,
     UndoProgress,
 )
 from challenge_bot.bot.challenge_texts import one_line
@@ -17,6 +18,7 @@ from challenge_bot.bot.keyboards import button
 from challenge_bot.domain.challenges import Frequency
 from challenge_bot.domain.memberships import MembershipTab
 from challenge_bot.domain.progress import ActivityProgress, Dashboard, ProgressChange, RecentEntry
+from challenge_bot.domain.stats import StatsAudience
 
 
 def dashboard(data: Dashboard) -> InlineKeyboardMarkup:
@@ -34,6 +36,16 @@ def dashboard(data: Dashboard) -> InlineKeyboardMarkup:
     ]
     rows.extend(
         (
+            [
+                button(
+                    stats_texts.PERSONAL,
+                    StatsPanel(challenge_id=challenge_id, audience=StatsAudience.PERSONAL),
+                ),
+                button(
+                    stats_texts.TEAM,
+                    StatsPanel(challenge_id=challenge_id, audience=StatsAudience.TEAM),
+                ),
+            ],
             [
                 button(
                     progress_texts.RECENT,

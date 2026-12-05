@@ -1,6 +1,6 @@
 # Telegram Challenge Bot
 
-The bot lets challengers publish private challenges with daily or weekly activities. Participants can join with an access code, log progress, and undo their own current-period entries. The implementation plan is in [SPEC.md](SPEC.md).
+The bot lets challengers publish private challenges with daily or weekly activities. Participants can join with an access code, log progress, and review personal and team reports. The implementation plan is in [SPEC.md](SPEC.md).
 
 ## Run locally on Windows
 
@@ -64,7 +64,7 @@ $env:TEST_DATABASE_URL = $appDatabaseUrl -replace '/challenge_bot$', '/challenge
 try { uv run --locked pytest } finally { Remove-Item Env:TEST_DATABASE_URL }
 ```
 
-The automated tests use simulated Telegram updates. PostgreSQL coverage includes the race for the final seat, access-code rotation, progress replay protection, concurrent logging and undo, and stale period buttons. Unit tests cover amount parsing, challenge-local midnight, and partial weeks.
+The automated tests use simulated Telegram updates. PostgreSQL coverage includes enrollment races, progress replay protection, concurrent undo, authoritative event totals, report permissions, team privacy, and historical cohorts.
 
 If pytest reports a Windows permissions error for its temporary directory, choose a fresh one explicitly.
 
@@ -73,7 +73,47 @@ $pytestTemp = Join-Path ([System.IO.Path]::GetTempPath()) ("challenge-bot-pytest
 uv run --locked pytest --basetemp $pytestTemp
 ```
 
-## Manual acceptance for progress
+## Manual acceptance for statistics in Git Bash
+
+Use a disposable database and three Telegram accounts. Stop any bot currently using the test token. Run the database creation command once from the repository root.
+
+```bash
+docker compose up -d --wait db
+docker compose exec -T db createdb -U challenge_bot challenge_bot_statistics_manual
+
+TEST_DATABASE_URL="$(uv run --locked python -c 'from dotenv import dotenv_values; from sqlalchemy.engine import make_url; print(make_url(dotenv_values(".env")["DATABASE_URL"]).set(database="challenge_bot_statistics_manual").render_as_string(hide_password=False))')" &&
+  test -n "$TEST_DATABASE_URL" &&
+  export TEST_DATABASE_URL DATABASE_URL="$TEST_DATABASE_URL" &&
+  uv run --locked alembic upgrade head &&
+  uv run --locked python -m challenge_bot
+```
+
+Send `/start` from all three accounts while the bot is connected to `challenge_bot_statistics_manual`. Each account needs a registration in that database. Then stop the bot with Ctrl+C and run these commands in the same Git Bash terminal. Type the numeric ID after each prompt. The first account becomes the owner of the seeded challenge and has manager access for this bot run.
+
+```bash
+read -r -p 'First Telegram ID ' first
+read -r -p 'Second Telegram ID ' second
+read -r -p 'Third Telegram ID ' third
+uv run --locked python tests/manual/seed_progress.py --telegram-id "$first" --telegram-id "$second" --telegram-id "$third" &&
+  MANAGER_TELEGRAM_IDS="$first" uv run --locked python -m challenge_bot
+```
+
+1. From **My challenges**, open **Statistics acceptance**. On the **Read** activity, submit `150` from the first account and `50` from the second. From the third, log `100` and undo it.
+2. Open **Team progress**. Confirm raw progress is `200`, credited progress is `150/300`, remaining is `150`, and one of three participants completed the target. Check that the weekly activity is shown separately and team pages display no names or individual totals.
+3. Open **My progress → Monthly** and the activity's **Period history**. Compare the current period with the closed-period report. The forecast uses the current roster, includes only periods ending this calendar month, and counts the full weekly target even in a partial week.
+4. From the first account, open **Manage challenges → Statistics acceptance → Participants**. Open the second account's **Participant progress**. Verify the daily amount and last reported activity, then check its period history. Open **Owner statistics** and compare its team totals to step 2.
+5. Withdraw the third account through **Challenge details → Withdraw**. From the first or second account, verify **Team progress** is now hidden and **My progress** is still visible. Verify **Owner statistics** shows the new roster of two, credited progress `150/200`, and `50` remaining. The previous membership stays in the owner roster with its history.
+6. If you want to compare with the event log on the freshly seeded challenge, group the non-undone entries by membership and activity. A missing row represents zero for that member and activity.
+
+   ```bash
+   docker compose exec -T db psql -U challenge_bot -d challenge_bot_statistics_manual -c 'SELECT a.name, m.id AS membership, SUM(p.amount) AS amount FROM progress_entries p JOIN activities a ON a.id = p.activity_id JOIN memberships m ON m.id = p.membership_id JOIN challenges c ON c.id = a.challenge_id WHERE c.name = $$Statistics acceptance$$ AND p.undone_at IS NULL GROUP BY a.name, m.id ORDER BY a.name, m.id'
+   ```
+
+Stop the test bot and run `unset DATABASE_URL TEST_DATABASE_URL` to return to your usual database.
+
+Team current figures and the month-end forecast use the currently joined roster. Historical reports use the members who participated in each period, including the exit period when they participated in it. A participant's team summary omits historical periods with fewer than three eligible members. Owners and managers can inspect authorized individual histories. The monthly report assigns a weekly period to the month of its last included day. A cancelled challenge preserves its history through cancellation. An interrupted period can appear in history but is excluded from closed-period completion.
+
+## Progress regression acceptance
 
 Use a separate local database for the walkthrough. Stop any bot that uses the same test token before starting this one. Run the database creation command once, from PowerShell at the repository root.
 
