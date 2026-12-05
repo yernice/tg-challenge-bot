@@ -3,10 +3,11 @@ from aiogram.enums import ChatType
 from aiogram.filters import ExceptionTypeFilter
 from aiogram.types import CallbackQuery, ErrorEvent
 
-from challenge_bot.bot import challenge_texts, enrollment_texts, texts
-from challenge_bot.bot.routers import admin, challenger, common, participant
+from challenge_bot.bot import challenge_texts, enrollment_texts, progress_texts, texts
+from challenge_bot.bot.routers import admin, challenger, common, participant, progress
 from challenge_bot.domain.challenges import ChallengeError
 from challenge_bot.domain.memberships import EnrollmentError
+from challenge_bot.domain.progress import ProgressError
 from challenge_bot.domain.users import UserError
 
 
@@ -20,13 +21,15 @@ def create_router() -> Router:
         admin.create_router(),
         challenger.create_router(),
         participant.create_router(),
+        progress.create_router(),
     )
 
     fallback = Router(name="callback_fallback")
     fallback.callback_query.register(answer_stale_callback)
     router.include_routers(private, fallback)
     router.errors.register(
-        handle_user_error, ExceptionTypeFilter(UserError, ChallengeError, EnrollmentError)
+        handle_user_error,
+        ExceptionTypeFilter(UserError, ChallengeError, EnrollmentError, ProgressError),
     )
     return router
 
@@ -43,6 +46,8 @@ async def handle_user_error(event: ErrorEvent) -> None:
         text = challenge_texts.ERRORS[error.reason]
     elif isinstance(error, EnrollmentError):
         text = enrollment_texts.ERRORS[error.reason]
+    elif isinstance(error, ProgressError):
+        text = progress_texts.ERRORS[error.reason]
     else:
         raise error
     if event.update.callback_query is not None:

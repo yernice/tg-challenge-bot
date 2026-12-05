@@ -52,7 +52,14 @@ class EnrollmentRepository:
         return await self._session.scalar(select(Challenge).where(Challenge.code == code))
 
     async def own_page(
-        self, user_id: int, tab: MembershipTab, now: datetime, *, offset: int, limit: int
+        self,
+        user_id: int,
+        tab: MembershipTab,
+        now: datetime,
+        *,
+        offset: int,
+        limit: int,
+        joined_only: bool = False,
     ) -> list[Challenge]:
         today = _local_date(now)
         published = Challenge.status == ChallengeStatus.PUBLISHED
@@ -76,6 +83,8 @@ class EnrollmentRepository:
             .offset(offset)
             .limit(limit)
         )
+        if joined_only:
+            statement = statement.where(Membership.status == MembershipStatus.JOINED)
         return list(await self._session.scalars(statement))
 
     async def joined_count(self, challenge_id: int) -> int:

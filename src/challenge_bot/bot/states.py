@@ -1,4 +1,5 @@
 from dataclasses import dataclass, field
+from datetime import date
 from enum import StrEnum
 
 from aiogram.fsm.state import State, StatesGroup
@@ -82,3 +83,14 @@ class EndMembership:
     subject: str
     removal: bool = False
     reason: str = ""
+
+
+class ProgressInput(StatesGroup):
+    amount = State()
+
+
+@dataclass(frozen=True, slots=True)
+class CustomProgressPrompt:
+    challenge_id: int
+    activity_id: int
+    period_start: date
