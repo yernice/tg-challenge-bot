@@ -1,11 +1,16 @@
+import re
 from typing import Annotated, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from aiogram.utils.token import TokenValidationError, validate_token
-from pydantic import PositiveInt, SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import ArgumentError
+
+from challenge_bot.domain.users import MAX_TELEGRAM_ID
+
+type ManagerId = Annotated[int, Field(gt=0, le=MAX_TELEGRAM_ID)]
 
 
 class DatabaseSettings(BaseSettings):
@@ -24,17 +29,22 @@ class DatabaseSettings(BaseSettings):
         try:
             url = make_url(value.get_secret_value())
         except (ArgumentError, ValueError):
-            raise ValueError("Use a PostgreSQL URL with the postgresql+asyncpg driver") from None
-        if url.drivername != "postgresql+asyncpg" or not url.database:
-            raise ValueError("Use a postgresql+asyncpg URL that names a database")
+            raise ValueError("Use a PostgreSQL URL that names a database") from None
+        if url.drivername not in ("postgresql", "postgresql+asyncpg") or not url.database:
+            raise ValueError("Use a PostgreSQL URL that names a database")
+        if url.drivername == "postgresql":
+            return SecretStr(
+                url.set(drivername="postgresql+asyncpg").render_as_string(hide_password=False)
+            )
         return value
 
 
 class Settings(DatabaseSettings):
     bot_token: SecretStr
-    manager_telegram_ids: Annotated[frozenset[PositiveInt], NoDecode] = frozenset()
+    manager_telegram_ids: Annotated[frozenset[ManagerId], NoDecode] = frozenset()
     default_timezone: str = "Asia/Almaty"
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
+    privacy_contact: str = ""
 
     @field_validator("bot_token")
     @classmethod
@@ -70,3 +80,11 @@ class Settings(DatabaseSettings):
     @classmethod
     def normalize_log_level(cls, value: object) -> object:
         return value.strip().upper() if isinstance(value, str) else value
+
+    @field_validator("privacy_contact")
+    @classmethod
+    def validate_privacy_contact(cls, value: str) -> str:
+        contact = value.strip().removeprefix("@")
+        if contact and not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{4,31}", contact):
+            raise ValueError("Use a public Telegram username for privacy requests")
+        return contact

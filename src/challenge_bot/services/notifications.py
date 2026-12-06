@@ -65,6 +65,12 @@ class NotificationService:
         self._transport = transport
         self._clock = clock
 
+    async def queue_health(self) -> tuple[int, int]:
+        now = self._clock()
+        async with self._sessions() as session:
+            depth, oldest_due = await NotificationRepository(session).backlog(now)
+        return depth, int((now - oldest_due).total_seconds()) if oldest_due is not None else 0
+
     async def schedule(self) -> int:
         now = self._clock()
         enqueued = 0

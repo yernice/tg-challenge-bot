@@ -336,7 +336,9 @@ async def test_stale_window_and_finite_retries(scenario: Scenario) -> None:
     scenario.now = SUNDAY + timedelta(days=1)
     service = scenario.notifications()
     assert await service.schedule() == 1
+    assert await service.queue_health() == (1, 0)
     scenario.now += timedelta(hours=2)
+    assert await service.queue_health() == (0, 0)
     assert await service.deliver_next() is None
     assert await service.schedule() == 0
     scenario.now = SUNDAY + timedelta(days=2)

@@ -7,6 +7,7 @@ from challenge_bot.services.notifications import NotificationService
 from challenge_bot.services.users import utc_now
 
 logger = logging.getLogger(__name__)
+QUEUE_LAG_WARNING_SECONDS = 180
 
 
 class ReminderWorker:
@@ -30,6 +31,12 @@ class ReminderWorker:
         while not stop.is_set():
             try:
                 await self._tick(stop)
+                if not stop.is_set():
+                    depth, lag = await self._notifications.queue_health()
+                    level = logging.WARNING if lag >= QUEUE_LAG_WARNING_SECONDS else logging.INFO
+                    logger.log(
+                        level, "Reminder heartbeat queue_depth=%d oldest_due_seconds=%d", depth, lag
+                    )
             except Exception as error:
                 logger.warning("Notification worker will retry after %s", type(error).__name__)
             await _wait(stop, self._interval)

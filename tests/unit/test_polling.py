@@ -1,4 +1,7 @@
 import asyncio
+import logging
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -7,7 +10,7 @@ from aiogram.client.session.aiohttp import AiohttpSession
 from aiogram.methods import GetMe, GetUpdates, TelegramMethod
 from aiogram.types import User
 from pydantic import SecretStr
-from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from challenge_bot import __main__ as entrypoint
 from challenge_bot.config import Settings
@@ -22,9 +25,20 @@ async def test_shutdown_stops_polling_before_closing_resources(
     polling_stopped = asyncio.Event()
     worker_stopped = asyncio.Event()
     engine = MagicMock(spec=AsyncEngine)
-    check_connection = AsyncMock()
+    connection = AsyncMock(spec=AsyncConnection)
     monkeypatch.setattr(entrypoint, "create_engine", lambda settings: engine)
-    monkeypatch.setattr(entrypoint, "check_connection", check_connection)
+    monkeypatch.setattr(entrypoint, "watch_polling_lease", AsyncMock())
+
+    @asynccontextmanager
+    async def lease(leased_engine: AsyncEngine) -> AsyncIterator[AsyncConnection]:
+        assert leased_engine is engine
+        try:
+            yield connection
+        finally:
+            assert polling_stopped.is_set()
+            assert worker_stopped.is_set()
+
+    monkeypatch.setattr(entrypoint, "polling_lease", lease)
 
     class FakeWorker:
         def __init__(self, notifications: NotificationService) -> None:
@@ -42,6 +56,7 @@ async def test_shutdown_stops_polling_before_closing_resources(
         method: TelegramMethod[object],
         **_kwargs: object,
     ) -> User:
+        connection.run_sync.assert_awaited_once_with(entrypoint.migrate)
         if isinstance(method, GetMe):
             return User(id=123456, is_bot=True, first_name="Fixture Bot")
         assert isinstance(method, GetUpdates)
@@ -66,7 +81,7 @@ async def test_shutdown_stops_polling_before_closing_resources(
         log_level="INFO",
     )
 
-    bot_task = asyncio.create_task(entrypoint.run(settings))
+    bot_task = asyncio.create_task(entrypoint.run(settings, upgrade_schema=True))
     try:
         await asyncio.wait_for(polling_started.wait(), timeout=5)
     finally:
@@ -74,5 +89,18 @@ async def test_shutdown_stops_polling_before_closing_resources(
         with pytest.raises(asyncio.CancelledError):
             await asyncio.wait_for(bot_task, timeout=5)
 
-    check_connection.assert_awaited_once_with(engine)
     engine.dispose.assert_awaited_once()
+
+
+def test_polling_logs_discard_raw_exceptions() -> None:
+    record = logging.LogRecord(
+        "aiogram.dispatcher",
+        logging.ERROR,
+        __file__,
+        1,
+        "Request failed: %s",
+        ("private request details",),
+        None,
+    )
+    assert entrypoint.SafePollingLogs().filter(record)
+    assert record.getMessage() == "Telegram polling request failed"

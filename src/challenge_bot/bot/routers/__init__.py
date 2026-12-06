@@ -1,7 +1,10 @@
+import logging
+
 from aiogram import F, Router
 from aiogram.enums import ChatType
+from aiogram.exceptions import TelegramAPIError
 from aiogram.filters import ExceptionTypeFilter
-from aiogram.types import CallbackQuery, ErrorEvent
+from aiogram.types import CallbackQuery, ErrorEvent, Message
 
 from challenge_bot.bot import challenge_texts, enrollment_texts, progress_texts, stats_texts, texts
 from challenge_bot.bot.routers import (
@@ -18,6 +21,8 @@ from challenge_bot.domain.memberships import EnrollmentError
 from challenge_bot.domain.progress import ProgressError
 from challenge_bot.domain.stats import StatsError
 from challenge_bot.domain.users import UserError
+
+logger = logging.getLogger(__name__)
 
 
 def create_router() -> Router:
@@ -42,6 +47,7 @@ def create_router() -> Router:
         handle_user_error,
         ExceptionTypeFilter(UserError, ChallengeError, EnrollmentError, ProgressError, StatsError),
     )
+    router.errors.register(handle_unexpected_error)
     return router
 
 
@@ -67,3 +73,22 @@ async def handle_user_error(event: ErrorEvent) -> None:
         await event.update.callback_query.answer(text, show_alert=True)
     elif event.update.message is not None:
         await event.update.message.answer(text)
+
+
+async def handle_unexpected_error(event: ErrorEvent) -> None:
+    logger.error("Telegram update failed (%s)", type(event.exception).__name__)
+    if isinstance(event.exception, TelegramAPIError):
+        return
+    try:
+        callback = event.update.callback_query
+        message = event.update.message
+        if (
+            callback is not None
+            and isinstance(callback.message, Message)
+            and callback.message.chat.type == ChatType.PRIVATE
+        ):
+            await callback.answer(texts.UNEXPECTED_ERROR, show_alert=True)
+        elif message is not None and message.chat.type == ChatType.PRIVATE:
+            await message.answer(texts.UNEXPECTED_ERROR)
+    except TelegramAPIError:
+        logger.warning("Could not report an update error to Telegram")

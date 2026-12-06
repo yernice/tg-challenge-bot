@@ -251,6 +251,4 @@ Each completed challenge field and finished activity is saved. An activity that 
 
 ## Production configuration and migrations
 
-Use a persistent PostgreSQL service and set `DATABASE_URL` and `BOT_TOKEN` in the host's secret store. Use the same locked Python dependencies, apply `uv run --locked alembic upgrade head` before launch, and run one `uv run --locked python -m challenge_bot` process per token. Stop the old polling process before starting its replacement.
-
-Downgrading to `0005_progress` drops the notification outbox, global reminder settings, and Telegram reachability state. It keeps membership mutes. Downgrading to `0004_enrollment` also drops progress entries and undo history. Verify downgrades only on disposable databases. Before applying schema changes to a database with user data, take a backup. Prefer a corrective upgrade for a forward fix, or restore the backup to a separate database and verify it before switching the bot over.
+The [production runbook](docs/production.md) walks through Railway setup, the three-account pilot, heartbeat and queue monitoring, backup and restore, and rollback. The production image starts one worker with `python -m challenge_bot --migrate`. It holds a PostgreSQL lock while migrating and polling, and uses a separate persistent PostgreSQL service.

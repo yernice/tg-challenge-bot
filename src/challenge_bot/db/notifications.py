@@ -2,7 +2,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from uuid import UUID, uuid4
 
-from sqlalchemy import Date, DateTime, Text, and_, literal, or_, select, update
+from sqlalchemy import Date, DateTime, Text, and_, func, literal, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -38,6 +38,15 @@ class Recipient:
 class NotificationRepository:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
+
+    async def backlog(self, now: datetime) -> tuple[int, datetime | None]:
+        query = select(func.count(), func.min(NotificationOutbox.due_at)).where(
+            NotificationOutbox.status.in_((OutboxStatus.PENDING, OutboxStatus.CLAIMED)),
+            NotificationOutbox.due_at <= now,
+            NotificationOutbox.expires_at > now,
+        )
+        depth, oldest_due = (await self._session.execute(query)).one()
+        return depth, oldest_due
 
     async def candidates(self, now: datetime) -> list[Challenge]:
         # UTC date bounds cover all local dates that can still be in a delivery window.

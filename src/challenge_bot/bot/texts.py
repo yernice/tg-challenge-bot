@@ -18,6 +18,9 @@ HELP = (
 
 CANCEL = "Current input cleared. Use /help to see available commands."
 UNAVAILABLE = "This feature will be available in a later increment."
+UNEXPECTED_ERROR = (
+    "Something went wrong. Use /menu to refresh and check the result before retrying."
+)
 STALE_BUTTON = "This button is unavailable. Use /menu to refresh."
 EXPIRED_CONFIRMATION = "This confirmation expired. Open Users & roles to start again."
 LOOKUP_ID = "Send the registered user's numeric Telegram ID, or use /cancel."

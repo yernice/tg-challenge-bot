@@ -82,6 +82,35 @@ def callback_update(data: str, chat_type: ChatType = ChatType.PRIVATE) -> Update
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("command", ["/help", "/privacy"])
+async def test_privacy_contact_is_visible(
+    dispatcher: Dispatcher, telegram: tuple[Bot, AsyncMock], command: str
+) -> None:
+    bot, request = telegram
+    await dispatcher.feed_update(bot, update(command), privacy_contact="SupportContact")
+    response = request.await_args.args[1]
+    assert isinstance(response, SendMessage)
+    assert "contact @SupportContact" in response.text
+
+
+@pytest.mark.asyncio
+async def test_unexpected_update_error_is_sanitized(
+    dispatcher: Dispatcher,
+    telegram: tuple[Bot, AsyncMock],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    bot, request = telegram
+    users = AsyncMock(spec=UserService)
+    users.get_profile.side_effect = RuntimeError("private update text")
+    await dispatcher.feed_update(bot, update("/menu"), users=users)
+    response = request.await_args.args[1]
+    assert isinstance(response, SendMessage)
+    assert response.text == texts.UNEXPECTED_ERROR
+    assert "Telegram update failed (RuntimeError)" in caplog.text
+    assert "private update text" not in caplog.text
+
+
+@pytest.mark.asyncio
 async def test_notification_settings_route_and_explicit_mute_action(
     dispatcher: Dispatcher, telegram: tuple[Bot, AsyncMock]
 ) -> None:

@@ -13,7 +13,7 @@ TEST_DATABASE_URL = "postgresql+asyncpg://fixture:fixture-password@localhost/fix
 def settings_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("BOT_TOKEN", TEST_BOT_TOKEN)
     monkeypatch.setenv("DATABASE_URL", TEST_DATABASE_URL)
-    for name in ("MANAGER_TELEGRAM_IDS", "DEFAULT_TIMEZONE", "LOG_LEVEL"):
+    for name in ("MANAGER_TELEGRAM_IDS", "DEFAULT_TIMEZONE", "LOG_LEVEL", "PRIVACY_CONTACT"):
         monkeypatch.delenv(name, raising=False)
 
 
@@ -60,12 +60,14 @@ def test_empty_manager_ids(monkeypatch: pytest.MonkeyPatch) -> None:
         ("BOT_TOKEN", "", "bot_token"),
         ("BOT_TOKEN", "invalid-fixture-token", "bot_token"),
         ("DATABASE_URL", "invalid-fixture-url", "database_url"),
-        ("DATABASE_URL", "postgresql://localhost/fixture_db", "database_url"),
+        ("DATABASE_URL", "postgresql+psycopg://localhost/fixture_db", "database_url"),
         ("DATABASE_URL", "postgresql+asyncpg://localhost", "database_url"),
         ("MANAGER_TELEGRAM_IDS", "123,,456", "manager_telegram_ids"),
         ("MANAGER_TELEGRAM_IDS", "0", "manager_telegram_ids"),
+        ("MANAGER_TELEGRAM_IDS", str(2**63), "manager_telegram_ids"),
         ("DEFAULT_TIMEZONE", "Unknown/Zone", "default_timezone"),
         ("LOG_LEVEL", "VERBOSE", "log_level"),
+        ("PRIVACY_CONTACT", "https://example.test", "privacy_contact"),
     ],
 )
 def test_invalid_settings(
@@ -88,3 +90,11 @@ def test_migration_settings_only_require_database_url(monkeypatch: pytest.Monkey
 
     with pytest.raises(ValidationError, match="bot_token"):
         Settings(_env_file=None)
+
+
+def test_host_postgresql_url_and_privacy_contact(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DATABASE_URL", TEST_DATABASE_URL.replace("+asyncpg", ""))
+    monkeypatch.setenv("PRIVACY_CONTACT", " @ExampleTeam ")
+    settings = Settings(_env_file=None)
+    assert settings.database_url.get_secret_value() == TEST_DATABASE_URL
+    assert settings.privacy_contact == "ExampleTeam"
