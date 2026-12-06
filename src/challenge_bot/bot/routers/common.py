@@ -27,7 +27,9 @@ def create_router() -> Router:
     router.message.register(cancel, Command("cancel"))
     router.callback_query.register(
         menu_action,
-        MenuCallback.filter(~F.action.in_(CHALLENGE_MENU_ACTIONS | ENROLLMENT_MENU_ACTIONS)),
+        MenuCallback.filter(
+            ~F.action.in_(CHALLENGE_MENU_ACTIONS | ENROLLMENT_MENU_ACTIONS | {MenuAction.SETTINGS})
+        ),
     )
     return router
 

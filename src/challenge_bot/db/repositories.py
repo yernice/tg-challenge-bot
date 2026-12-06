@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import case, delete, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -17,15 +17,19 @@ class UsersRepository:
             username=username,
             display_name=display_name,
         )
+        active = User.suspended_at.is_(None)
         result = await self._session.scalars(
             statement.on_conflict_do_update(
                 constraint="uq_users_telegram_id",
                 set_={
-                    "username": statement.excluded.username,
-                    "display_name": statement.excluded.display_name,
+                    "username": case((active, statement.excluded.username), else_=User.username),
+                    "display_name": case(
+                        (active, statement.excluded.display_name), else_=User.display_name
+                    ),
+                    "unreachable_at": None,
                     "updated_at": func.now(),
                 },
-                where=User.suspended_at.is_(None),
+                where=or_(active, User.unreachable_at.is_not(None)),
             ).returning(User)
         )
         user = result.one_or_none()

@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from challenge_bot import __main__ as entrypoint
 from challenge_bot.config import Settings
+from challenge_bot.services.notifications import NotificationService
 
 
 @pytest.mark.asyncio
@@ -19,10 +20,21 @@ async def test_shutdown_stops_polling_before_closing_resources(
 ) -> None:
     polling_started = asyncio.Event()
     polling_stopped = asyncio.Event()
+    worker_stopped = asyncio.Event()
     engine = MagicMock(spec=AsyncEngine)
     check_connection = AsyncMock()
     monkeypatch.setattr(entrypoint, "create_engine", lambda settings: engine)
     monkeypatch.setattr(entrypoint, "check_connection", check_connection)
+
+    class FakeWorker:
+        def __init__(self, notifications: NotificationService) -> None:
+            assert isinstance(notifications, NotificationService)
+
+        async def run(self, stop: asyncio.Event) -> None:
+            await stop.wait()
+            worker_stopped.set()
+
+    monkeypatch.setattr(entrypoint, "ReminderWorker", FakeWorker)
 
     async def request(
         _session: AiohttpSession,
@@ -41,6 +53,7 @@ async def test_shutdown_stops_polling_before_closing_resources(
 
     async def close(_session: AiohttpSession) -> None:
         assert polling_stopped.is_set()
+        assert worker_stopped.is_set()
 
     monkeypatch.setattr(AiohttpSession, "make_request", request)
     monkeypatch.setattr(AiohttpSession, "close", close)

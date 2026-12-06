@@ -31,7 +31,7 @@ The bot lets challengers publish private challenges with daily or weekly activit
    uv run --locked python -m challenge_bot
    ```
 
-   Expect `0005_progress (head)` from Alembic, then `Connected to PostgreSQL` and aiogram polling logs from the bot. Use Ctrl+C to stop the bot. Use `docker compose stop db` to stop PostgreSQL and retain the data volume. If port 55432 is already in use, set a free `POSTGRES_PORT` and use it in `DATABASE_URL`.
+   Expect `0006_notifications (head)` from Alembic, then `Connected to PostgreSQL` and aiogram polling logs from the bot. Use Ctrl+C to stop the bot. Use `docker compose stop db` to stop PostgreSQL and retain the data volume. If port 55432 is already in use, set a free `POSTGRES_PORT` and use it in `DATABASE_URL`.
 
 ## Configure managers
 
@@ -64,7 +64,7 @@ $env:TEST_DATABASE_URL = $appDatabaseUrl -replace '/challenge_bot$', '/challenge
 try { uv run --locked pytest } finally { Remove-Item Env:TEST_DATABASE_URL }
 ```
 
-The automated tests use simulated Telegram updates. PostgreSQL coverage includes enrollment races, progress replay protection, concurrent undo, authoritative event totals, report permissions, team privacy, and historical cohorts.
+The automated tests use simulated Telegram updates. PostgreSQL coverage includes enrollment races, progress replay protection, concurrent undo, authoritative event totals, report permissions, team privacy, historical cohorts, and notification scheduling, claim recovery, eligibility, and retries.
 
 If pytest reports a Windows permissions error for its temporary directory, choose a fresh one explicitly.
 
@@ -72,6 +72,43 @@ If pytest reports a Windows permissions error for its temporary directory, choos
 $pytestTemp = Join-Path ([System.IO.Path]::GetTempPath()) ("challenge-bot-pytest-" + (New-Guid).ToString('N'))
 uv run --locked pytest --basetemp $pytestTemp
 ```
+
+## Notifications
+
+Participants can turn reminders on or off in **Settings**, or mute all notices from an individual challenge in **Challenge details → Notifications**. Reminders are on by default. An essential cancellation notice can still arrive with global reminders off if the challenge is unmuted. If a participant blocks the bot, delivery resumes after unblocking it and sending `/start`.
+
+The bot uses each challenge's local time. Daily reminders are due at 20:00 and weekly reminders on Sunday at 20:00 while the challenge is active. Each reminder is skipped if all goals for that cadence are complete. It shows only credited team totals when at least three participants are joined. The start notice is due at midnight on the start date. The previous month's summary is due at 09:00 on the first while the challenge is still active. The final summary is due at 09:00 on the day after the inclusive end date and includes any shortened final week.
+
+The worker starts with the bot and checks for due notices each minute. Daily, weekly, and monthly notifications expire after two hours. Start, final, and cancellation notices expire after 24 hours. The database stores jobs and retry times across restarts. Normal scheduling deduplicates jobs and caps delivery at five attempts. A crash after Telegram accepts a message and before the database records it as sent can still produce a duplicate. A lost response after Telegram accepts the message can have the same effect.
+
+### Manual acceptance for notifications in Git Bash
+
+1. Stop any bot using the same test token. In Git Bash at the repository root, start PostgreSQL, create a separate local database, and start the bot against it. Run `createdb` once.
+
+   ```bash
+   docker compose up -d --wait db
+   docker compose exec -T db createdb -U challenge_bot challenge_bot_notifications_manual
+
+   TEST_DATABASE_URL="$(uv run --locked python -c 'from dotenv import dotenv_values; from sqlalchemy.engine import make_url; print(make_url(dotenv_values(".env")["DATABASE_URL"]).set(database="challenge_bot_notifications_manual").render_as_string(hide_password=False))')" &&
+     test -n "$TEST_DATABASE_URL" &&
+     export TEST_DATABASE_URL DATABASE_URL="$TEST_DATABASE_URL" &&
+     uv run --locked alembic upgrade head &&
+     uv run --locked python -m challenge_bot
+   ```
+
+2. Send `/start` to the test bot in Telegram and copy your numeric ID. This registers you in the test database. Press **Ctrl+C** in the same Git Bash window where the bot is printing its logs. Enter the ID when prompted, then seed and start the bot again. The seed chooses a timezone where the local time is already in the 20:00 hour.
+
+   ```bash
+   read -r -p 'Telegram ID from /start: ' telegram_id
+   timezone="$(uv run --locked python -c 'from datetime import UTC, datetime; h = (20 - datetime.now(UTC).hour + 12) % 24 - 12; print(f"Etc/GMT{-h:+d}" if h else "Etc/GMT")')"
+   uv run --locked python tests/manual/seed_progress.py --telegram-id "$telegram_id" --timezone "$timezone" --name "Notification acceptance" &&
+     MANAGER_TELEGRAM_IDS="$telegram_id" uv run --locked python -m challenge_bot
+   ```
+
+3. Expect a private **Daily progress reminder** showing **Read** at `0/100 pages` and `100 remaining`, without a team total. Tap **Open activity dashboard**. A separate start notice is expected, and a weekly reminder can also arrive if the seeded local date is Sunday.
+4. Press **Ctrl+C** and restart with `MANAGER_TELEGRAM_IDS="$telegram_id" uv run --locked python -m challenge_bot` in the same terminal. Wait for a worker cycle, around one minute. The same reminders should not arrive again. Send `/menu` and select **Settings → Turn reminders off**. Open **My challenges → Challenge details → Notifications** for **Notification acceptance** and select **Mute challenge**.
+5. Press **Ctrl+C** again and repeat the seed and restart command from step 2 with the name `"Notification opt-out"`. Leave this second challenge unmuted. Wait for a worker cycle. Expect no start or progress reminders for the new challenge. In **Manage challenges**, open and cancel each of the two challenges. Within a worker cycle, expect a cancellation notice for **Notification opt-out** only. Open **Settings** and verify global reminders are still off.
+6. Press **Ctrl+C** and run `unset DATABASE_URL TEST_DATABASE_URL` in the same terminal before restarting your usual bot.
 
 ## Manual acceptance for statistics in Git Bash
 
@@ -216,4 +253,4 @@ Each completed challenge field and finished activity is saved. An activity that 
 
 Use a persistent PostgreSQL service and set `DATABASE_URL` and `BOT_TOKEN` in the host's secret store. Use the same locked Python dependencies, apply `uv run --locked alembic upgrade head` before launch, and run one `uv run --locked python -m challenge_bot` process per token. Stop the old polling process before starting its replacement.
 
-Downgrading to `0004_enrollment` drops progress entries and undo history. Downgrading further removes the associated enrollment and challenge data. Verify downgrades only on disposable databases. Before applying schema changes to a database with user data, take a backup. Prefer a corrective upgrade for a forward fix, or restore the backup to a separate database and verify it before switching the bot over.
+Downgrading to `0005_progress` drops the notification outbox, global reminder settings, and Telegram reachability state. It keeps membership mutes. Downgrading to `0004_enrollment` also drops progress entries and undo history. Verify downgrades only on disposable databases. Before applying schema changes to a database with user data, take a backup. Prefer a corrective upgrade for a forward fix, or restore the backup to a separate database and verify it before switching the bot over.

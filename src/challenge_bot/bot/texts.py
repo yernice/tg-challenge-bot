@@ -11,7 +11,9 @@ HELP = (
     "/privacy — See what the bot stores and who can view it.\n"
     "/cancel — Clear any current input.\n\n"
     "Monthly reports use calendar months. A weekly period counts in the month when its "
-    "last challenge day falls."
+    "last challenge day falls.\n\n"
+    "Use Settings to turn reminders on or off. Open Notifications in Challenge details "
+    "to mute all notices for that challenge."
 )
 
 CANCEL = "Current input cleared. Use /help to see available commands."

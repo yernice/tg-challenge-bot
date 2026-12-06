@@ -41,8 +41,11 @@ PRIVACY = (
     "Anyone with the private access code can try to join while registration is open."
 )
 PRIVACY_ACK = "Tap I understand to continue to the access code prompt."
+NOTIFICATIONS = "Notifications"
 REMINDER_POLICY = (
-    "Reminders and their notification settings will be available in a later increment."
+    "Reminders are on by default. You can turn them off in Settings or mute all notices "
+    "for this challenge in its details. Essential cancellation notices still arrive when "
+    "global reminders are off, unless you mute the challenge."
 )
 
 TAB_LABELS = {

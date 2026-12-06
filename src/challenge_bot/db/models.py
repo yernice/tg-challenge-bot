@@ -1,4 +1,5 @@
 from datetime import date, datetime
+from uuid import UUID
 
 from sqlalchemy import (
     BigInteger,
@@ -10,9 +11,11 @@ from sqlalchemy import (
     Index,
     Text,
     UniqueConstraint,
+    Uuid,
     false,
     func,
     text,
+    true,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
@@ -20,6 +23,7 @@ from sqlalchemy.types import Integer
 
 from challenge_bot.domain.challenges import ChallengeStatus, Frequency
 from challenge_bot.domain.memberships import MembershipStatus
+from challenge_bot.domain.notifications import NoticeKind, OutboxStatus
 
 
 class Base(DeclarativeBase):
@@ -36,6 +40,8 @@ class User(Base):
     display_name: Mapped[str] = mapped_column(Text)
     is_challenger: Mapped[bool] = mapped_column(server_default=false())
     suspended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    reminders_enabled: Mapped[bool] = mapped_column(server_default=true())
+    unreachable_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
@@ -197,3 +203,39 @@ class ProgressEntry(Base):
     recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     undone_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     source_key: Mapped[str] = mapped_column(Text)
+
+
+class NotificationOutbox(Base):
+    __tablename__ = "notification_outbox"
+    __table_args__ = (
+        UniqueConstraint("membership_id", "kind", "period_key", name="uq_notification_slot"),
+        CheckConstraint("attempts >= 0", name="ck_notification_attempts"),
+        CheckConstraint("expires_at > due_at", name="ck_notification_expiry"),
+        CheckConstraint(
+            "(status = 'CLAIMED' AND claim_token IS NOT NULL AND claim_until IS NOT NULL) OR "
+            "(status <> 'CLAIMED' AND claim_token IS NULL AND claim_until IS NULL)",
+            name="ck_notification_claim",
+        ),
+        CheckConstraint("(status = 'SENT') = (sent_at IS NOT NULL)", name="ck_notification_sent"),
+        Index("ix_notification_status_next_attempt", "status", "next_attempt_at"),
+        Index("ix_notification_status_claim_until", "status", "claim_until"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    membership_id: Mapped[int] = mapped_column(ForeignKey("memberships.id"))
+    kind: Mapped[NoticeKind] = mapped_column(
+        Enum(NoticeKind, name="notification_kind", native_enum=False, create_constraint=True)
+    )
+    period_key: Mapped[date]
+    due_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    status: Mapped[OutboxStatus] = mapped_column(
+        Enum(OutboxStatus, name="notification_status", native_enum=False, create_constraint=True),
+        server_default=OutboxStatus.PENDING.value,
+    )
+    attempts: Mapped[int] = mapped_column(server_default=text("0"))
+    next_attempt_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    claim_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    claim_token: Mapped[UUID | None] = mapped_column(Uuid())
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    sanitized_error: Mapped[str | None] = mapped_column(Text)

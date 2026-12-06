@@ -17,6 +17,7 @@ from challenge_bot.bot.callbacks import (
     PanelAction,
     ProgressPanel,
     ProposeRemoval,
+    ReminderPanel,
     RosterPage,
     StatsPanel,
 )
@@ -99,6 +100,13 @@ def detail(view: EnrollmentDetails) -> InlineKeyboardMarkup:
                 )
             )
         rows.append(report_links)
+    if status == MembershipStatus.JOINED and summary.lifecycle in (
+        Lifecycle.REGISTRATION,
+        Lifecycle.ACTIVE,
+        Lifecycle.COMPLETED,
+        Lifecycle.CANCELLED,
+    ):
+        rows.append([button(strings.NOTIFICATIONS, ReminderPanel(challenge_id=summary.id))])
     if (
         not view.full
         and summary.lifecycle == Lifecycle.REGISTRATION
