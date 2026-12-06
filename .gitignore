@@ -1,4 +1,7 @@
 .env
+.env.*
+!.env.example
+*.pgdump
 .venv/
 __pycache__/
 *.py[cod]

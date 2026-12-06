@@ -71,12 +71,19 @@ async def menu(message: Message, state: FSMContext, users: UserService) -> None:
     await message.answer(texts.menu(profile), reply_markup=keyboards.main_menu(profile))
 
 
-async def help_command(message: Message) -> None:
-    await message.answer(texts.HELP)
+async def help_command(message: Message, privacy_contact: str = "") -> None:
+    await message.answer(_with_contact(texts.HELP, privacy_contact))
 
 
-async def privacy(message: Message) -> None:
-    await message.answer(f"{enrollment_texts.PRIVACY}\n\n{enrollment_texts.REMINDER_POLICY}")
+async def privacy(message: Message, privacy_contact: str = "") -> None:
+    text = f"{enrollment_texts.PRIVACY}\n\n{enrollment_texts.REMINDER_POLICY}"
+    await message.answer(_with_contact(text, privacy_contact))
+
+
+def _with_contact(text: str, privacy_contact: str) -> str:
+    if not privacy_contact:
+        return text
+    return f"{text}\n\nFor privacy and deletion requests, contact @{privacy_contact}."
 
 
 async def cancel(message: Message, state: FSMContext) -> None:
@@ -90,11 +97,13 @@ async def menu_action(
     bot: Bot,
     state: FSMContext,
     users: UserService,
+    privacy_contact: str = "",
 ) -> None:
     await state.clear()
     action = callback_data.action
     if action == MenuAction.HELP:
-        await update_panel(callback, bot, texts.HELP, keyboards.main_menu_link())
+        text = _with_contact(texts.HELP, privacy_contact)
+        await update_panel(callback, bot, text, keyboards.main_menu_link())
     elif action == MenuAction.HOME:
         profile = await users.get_profile(callback.from_user.id)
         await update_panel(callback, bot, texts.menu(profile), keyboards.main_menu(profile))

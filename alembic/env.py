@@ -9,7 +9,7 @@ from challenge_bot.db.models import Base
 from challenge_bot.db.session import create_engine
 
 config = context.config
-if config.config_file_name is not None:
+if config.config_file_name is not None and config.attributes.get("configure_logging", True):
     fileConfig(config.config_file_name, disable_existing_loggers=False)
 
 
@@ -40,5 +40,7 @@ async def run_migrations_online() -> None:
 
 if context.is_offline_mode():
     run_migrations_offline()
+elif (existing_connection := config.attributes.get("connection")) is not None:
+    run_migrations(existing_connection)
 else:
     asyncio.run(run_migrations_online())
