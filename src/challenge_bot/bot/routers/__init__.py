@@ -4,7 +4,15 @@ from aiogram.filters import ExceptionTypeFilter
 from aiogram.types import CallbackQuery, ErrorEvent
 
 from challenge_bot.bot import challenge_texts, enrollment_texts, progress_texts, stats_texts, texts
-from challenge_bot.bot.routers import admin, challenger, common, participant, progress, stats
+from challenge_bot.bot.routers import (
+    admin,
+    challenger,
+    common,
+    notifications,
+    participant,
+    progress,
+    stats,
+)
 from challenge_bot.domain.challenges import ChallengeError
 from challenge_bot.domain.memberships import EnrollmentError
 from challenge_bot.domain.progress import ProgressError
@@ -24,6 +32,7 @@ def create_router() -> Router:
         participant.create_router(),
         progress.create_router(),
         stats.create_router(),
+        notifications.create_router(),
     )
 
     fallback = Router(name="callback_fallback")

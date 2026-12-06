@@ -12,15 +12,20 @@ from aiogram.types import CallbackQuery, Chat, Message, Update, User
 
 from challenge_bot.bot import keyboards, texts
 from challenge_bot.bot.callbacks import (
+    EnrollmentAction,
+    EnrollmentPanel,
     FindUser,
     ListUsers,
     MenuAction,
     MenuCallback,
     PreviewRoleChange,
+    ReminderAction,
+    ReminderPanel,
 )
 from challenge_bot.bot.routers import create_router
 from challenge_bot.domain.users import Role, RoleAction, UserError, UserErrorReason, UserProfile
 from challenge_bot.services.memberships import MembershipService
+from challenge_bot.services.notifications import NotificationService
 from challenge_bot.services.users import UserService
 
 TELEGRAM_ID = 4_000_000_001
@@ -74,6 +79,36 @@ def callback_update(data: str, chat_type: ChatType = ChatType.PRIVATE) -> Update
             data=data,
         ),
     )
+
+
+@pytest.mark.asyncio
+async def test_notification_settings_route_and_explicit_mute_action(
+    dispatcher: Dispatcher, telegram: tuple[Bot, AsyncMock]
+) -> None:
+    bot, request = telegram
+    notifications = AsyncMock(spec=NotificationService)
+    notifications.global_setting.return_value = True
+    notifications.membership_setting.return_value = ("Reading", True)
+    await dispatcher.feed_update(
+        bot,
+        callback_update(MenuCallback(action=MenuAction.SETTINGS).pack()),
+        notifications=notifications,
+    )
+    notifications.global_setting.assert_awaited_once_with(TELEGRAM_ID, None)
+    method = request.await_args.args[1]
+    assert isinstance(method, EditMessageText)
+    assert "Reminders are on" in method.text
+    assert method.reply_markup.inline_keyboard[0][0].text == "Turn reminders off"
+
+    mute = ReminderPanel(action=ReminderAction.DISABLE, challenge_id=12)
+    await dispatcher.feed_update(bot, callback_update(mute.pack()), notifications=notifications)
+    notifications.membership_setting.assert_awaited_once_with(TELEGRAM_ID, 12, True)
+    method = request.await_args.args[1]
+    assert isinstance(method, EditMessageText)
+    assert "Challenge notifications are muted" in method.text
+    assert method.reply_markup.inline_keyboard[0][0].text == "Unmute challenge"
+    back = method.reply_markup.inline_keyboard[1][0].callback_data
+    assert back == EnrollmentPanel(action=EnrollmentAction.DETAILS, challenge_id=12).pack()
 
 
 @pytest.mark.asyncio

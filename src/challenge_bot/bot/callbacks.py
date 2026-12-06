@@ -46,6 +46,17 @@ class MenuCallback(CallbackData, prefix="menu"):
     action: MenuAction
 
 
+class ReminderAction(StrEnum):
+    VIEW = "view"
+    ENABLE = "on"
+    DISABLE = "off"
+
+
+class ReminderPanel(CallbackData, prefix="nt"):
+    action: ReminderAction = ReminderAction.VIEW
+    challenge_id: OptionalRecordId = 0
+
+
 class ListUsers(CallbackData, prefix="users"):
     page: Annotated[int, Field(ge=0, le=2_147_483_647)]
 
