@@ -40,14 +40,14 @@ The worker uses long polling in a single container. It connects directly to Post
 3. In **ChallengeBot → Settings**, connect the GitHub repository. Select the approved release branch, initially `increment-7-production`. Enable **Wait for CI** for subsequent deploys. Keep **one replica**, switch **Serverless** off, and set restart policy to **On Failure** with up to 10 retries. Leave the start command unset so Railway uses the Dockerfile command. Leave the HTTP healthcheck and public domain unset. [GitHub deploys](https://docs.railway.com/deployments/github-autodeploys) · [Dockerfile startup](https://docs.railway.com/builds/build-and-start-commands) · [Serverless settings](https://docs.railway.com/deployments/serverless) · [Restart policy](https://docs.railway.com/deployments/restart-policy)
 4. Stop any earlier bot process that uses this token or the same database. Start the deployment. Open the **ChallengeBot** deployment logs and check for `Database migrations are current`, `Start polling`, and `Reminder heartbeat`. On later deployments the replacement may log `Waiting for the previous bot process to stop` before it takes the database lock, applies migrations, and begins polling. Allow brief downtime while the worker changes over. [Railway log viewer](https://docs.railway.com/observability/logs)
 5. Send `/start` in the hosted bot's private Telegram chat. Verify the manager menu appears and `/privacy` shows the correct account for requests. Check `/menu` from an ordinary participant account. Leave the worker running during the pilot.
-6. On the PostgreSQL service, enable scheduled volume backups under **Backups**. Create a manual backup before an upgrade. Keep a logical archive separately so you can restore to a different environment. [Railway volume backups](https://docs.railway.com/volumes/backups)
+6. Continue to the pilot. Once the pilot has progress and sent reminders, create a PostgreSQL archive and verify it using [the backup and restore drill](#5-back-up-and-restore-into-a-disposable-database). Take a fresh archive before future schema changes. If your Railway plan includes scheduled volume backups, you can enable them as an additional recovery option. If **Backups** prompts for a plan upgrade, use the PostgreSQL archive on your current plan. [Railway volume backups](https://docs.railway.com/volumes/backups)
 
 ## 3. Pilot with three Telegram accounts
 
 1. From accounts A, B, and C, send `/start` in private chats with the hosted bot. A is the configured manager. From A, publish a small challenge that starts tomorrow in the chosen timezone. Add a daily activity **Read**, unit **pages**, target **100**, and presets `25, 50, 100`. Share its invite and access code privately. Join from all three accounts before the start date.
 2. On the start date, confirm each account receives a start notice. Record `150` for A using **+100** and **+50**, and `50` for B using **+50**. Leave C at zero. From B, open **Team progress**. Confirm raw progress is `200`, credited progress is `150/300`, and the panel shows no participant names or individual totals.
 3. In Railway, restart the **ChallengeBot** deployment. Check that the logs show the worker stopping and then starting again. From B, use `/menu` and reopen the dashboard. Confirm `50/100` is still there and the start notice was not repeated.
-4. At 20:00 in the challenge's timezone, confirm B and C receive the daily reminder with their own remaining amount. A already met the goal, so A should receive no daily reminder. Restart the worker again once the reminders arrive and check that the daily reminders do not repeat.
+4. At 12:00 and 20:00 in the challenge's timezone, confirm B and C each receive one daily reminder with their own remaining amount if their goals are still incomplete. Have A complete the daily goal before noon, then verify A receives neither reminder. Restart the worker once the reminders arrive and check that the reminder for that time does not repeat.
 5. Withdraw C, then open **Team progress** from B again. The participant aggregate should be hidden with two joined accounts. From A, open **Manage challenges → the pilot challenge → Participants → B → Participant progress** and verify A can see B's authorized individual progress. Run the restore drill below and record the result before inviting a wider group.
 
 ## 4. Read worker logs and handle an incident
@@ -63,7 +63,11 @@ Use the [Railway log viewer](https://docs.railway.com/observability/logs) for th
 
 ## 5. Back up and restore into a disposable database
 
-Archive files contain participant data. Store them in restricted, encrypted storage outside the repository. Use a PostgreSQL client of the same major version as the source, or a supported newer version. If you need the tools, install PostgreSQL's **Command Line Tools** and ensure `pg_dump --version` and `pg_restore --version` work. Install the [Railway CLI](https://docs.railway.com/cli) for the private tunnel. [PostgreSQL downloads](https://www.postgresql.org/download/) · [PostgreSQL dump and restore](https://www.postgresql.org/docs/16/backup-dump.html)
+This drill uses PostgreSQL's `pg_dump` over a private Railway connection. The archive is a file you can restore to a separate database with `pg_restore`. [PostgreSQL dump and restore](https://www.postgresql.org/docs/16/backup-dump.html)
+
+Archive files contain participant data. Store them in restricted, encrypted storage outside the repository. Use a PostgreSQL client of the same major version as the source, or a supported newer version. If you need the tools, install PostgreSQL's **Command Line Tools** and ensure `pg_dump --version` and `pg_restore --version` work. Install the Railway CLI for the private tunnel. [PostgreSQL downloads](https://www.postgresql.org/download/) · [Railway CLI](https://docs.railway.com/cli)
+
+On Windows with Node.js installed, run `npm.cmd install --global @railway/cli` in PowerShell. Open a fresh Git Bash window at the repository root and run `railway --version` before signing in. In PowerShell, use `railway.cmd` if the execution policy blocks the PowerShell launcher. [Node.js downloads](https://nodejs.org/en/download) · [Railway CLI installation](https://docs.railway.com/cli#installing-the-cli)
 
 1. In a terminal, run `railway login` and complete sign-in in your browser. Run `railway link` and select the project and environment. Start the database tunnel with the database service's name. Leave the terminal open while the tunnel runs. It displays private credentials, so keep its output local. [Railway tunnel commands](https://docs.railway.com/cli/connect)
 
@@ -73,7 +77,14 @@ Archive files contain participant data. Store them in restricted, encrypted stor
    railway connect Postgres --ssh --tunnel-only
    ```
 
-2. In a second Git Bash window, enter the tunnel port, username, and database name shown by Railway in the prompts below. Run each `read` command individually. The PostgreSQL client prompts for the database password. Check that the displayed major version is 16 or newer. The dump goes to your personal folder.
+2. Open a second Git Bash window. If you installed PostgreSQL in the standard Windows location, add its `bin` folder to this window's PATH. Replace `18` with your installed PostgreSQL major version if needed. Verify all three commands print their versions before continuing.
+
+   ```bash
+   export PATH="/c/Program Files/PostgreSQL/18/bin:$PATH"
+   psql --version && pg_dump --version && pg_restore --version
+   ```
+
+   In the same window, enter the tunnel port, username, and database name shown by Railway in the prompts below. Run each `read` command individually. The PostgreSQL client prompts for the database password. Check that the displayed major version is 16 or newer. The dump goes to your personal folder.
 
    ```bash
    read -r -p 'Tunnel port: ' tunnel_port
@@ -84,8 +95,8 @@ Archive files contain participant data. Store them in restricted, encrypted stor
      printf 'Hosted PostgreSQL major version: %s\n' "$pg_major"
    umask 077
    dump_file="$HOME/challenge-bot-$(date +%Y%m%d-%H%M%S).pgdump"
-   PGSSLMODE=require pg_dump --host=127.0.0.1 --port="$tunnel_port" --username="$db_user" --dbname="$db_name" --password --format=custom --no-owner --no-acl --file="$dump_file"
-   pg_restore --list "$dump_file"
+   PGSSLMODE=require pg_dump --host=127.0.0.1 --port="$tunnel_port" --username="$db_user" --dbname="$db_name" --password --format=custom --no-owner --no-acl --file="$dump_file" &&
+     pg_restore --list "$dump_file"
    ```
 
 3. In that same second Git Bash window with Docker Desktop running, start a disposable PostgreSQL container of the same major version. It has no network access and no connection to Telegram.
@@ -116,6 +127,6 @@ Archive files contain participant data. Store them in restricted, encrypted stor
 
 1. Record the failing commit SHA, database revision, and latest verified archive. For a code-only failure with the same schema revision, use the last known good deployment in Railway. Review its variables before confirming a rollback because Railway can restore the previous variables together with the image. Verify polling, heartbeat, and one private Telegram interaction after it starts. [Railway rollback](https://docs.railway.com/deployments/deployment-actions)
 2. If the old image and current schema are incompatible, use a corrective migration if the database is intact. For recovery from data loss, stop the worker, preserve the current database, restore the last verified archive into a fresh database, and verify that database before updating the service reference. Start exactly one worker against the recovered database. Review changes after the archive time and account for notices that may already have been sent after it was taken.
-3. Test destructive migration downgrades only on disposable data. Downgrading to `0005_progress` removes notification settings, reachability state, and outbox history. Downgrading to `0004_enrollment` also removes progress and undo history.
+3. Test destructive migration downgrades only on disposable data. Downgrading to `0006_notifications` removes noon reminder jobs and their delivery history. Downgrading to `0005_progress` removes notification settings, reachability state, and the rest of the outbox history. Downgrading to `0004_enrollment` also removes progress and undo history.
 
 Before wider rollout, agree who handles privacy requests and how long to retain participant data, including backup copies. A starting policy for review is 180 days after a challenge ends. Deletion and anonymization are operator-managed in this version.

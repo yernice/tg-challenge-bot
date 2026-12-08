@@ -42,6 +42,11 @@ from challenge_bot.services.stats import StatsService
 from challenge_bot.services.users import UserService, utc_now
 
 SEND_TIMEOUT_SECONDS = 20
+REMINDER_FREQUENCIES = {
+    NoticeKind.NOON: Frequency.DAILY,
+    NoticeKind.DAILY: Frequency.DAILY,
+    NoticeKind.WEEKLY: Frequency.WEEKLY,
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -125,7 +130,7 @@ class NotificationService:
             )
             if job.kind == NoticeKind.CANCEL:
                 return delivery
-            if job.kind in (NoticeKind.START, NoticeKind.DAILY, NoticeKind.WEEKLY):
+            if job.kind == NoticeKind.START or job.kind in REMINDER_FREQUENCIES:
                 rows = await ChallengesRepository(session).activities(challenge.id)
                 goals = tuple(
                     Goal(row.id, row.name, row.unit, row.frequency, row.target) for row in rows
@@ -258,7 +263,7 @@ def _ineligible(target: Recipient | None, now: datetime) -> DeliveryIssue | None
 async def _progress_notice(
     session: AsyncSession, target: Recipient, notice: Notice, goals: tuple[Goal, ...], now: datetime
 ) -> Notice | DeliveryIssue:
-    frequency = Frequency.DAILY if notice.kind == NoticeKind.DAILY else Frequency.WEEKLY
+    frequency = REMINDER_FREQUENCIES[notice.kind]
     relevant = tuple(goal for goal in goals if goal.frequency == frequency)
     stats = StatsRepository(session)
     joined = tuple(
