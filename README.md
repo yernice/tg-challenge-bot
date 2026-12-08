@@ -31,7 +31,7 @@ The bot lets challengers publish private challenges with daily or weekly activit
    uv run --locked python -m challenge_bot
    ```
 
-   Expect `0006_notifications (head)` from Alembic, then `Connected to PostgreSQL` and aiogram polling logs from the bot. Use Ctrl+C to stop the bot. Use `docker compose stop db` to stop PostgreSQL and retain the data volume. If port 55432 is already in use, set a free `POSTGRES_PORT` and use it in `DATABASE_URL`.
+   Expect `0007_noon_reminder (head)` from Alembic, then `Connected to PostgreSQL` and aiogram polling logs from the bot. Use Ctrl+C to stop the bot. Use `docker compose stop db` to stop PostgreSQL and retain the data volume. If port 55432 is already in use, set a free `POSTGRES_PORT` and use it in `DATABASE_URL`.
 
 ## Configure managers
 
@@ -77,7 +77,7 @@ uv run --locked pytest --basetemp $pytestTemp
 
 Participants can turn reminders on or off in **Settings**, or mute all notices from an individual challenge in **Challenge details → Notifications**. Reminders are on by default. An essential cancellation notice can still arrive with global reminders off if the challenge is unmuted. If a participant blocks the bot, delivery resumes after unblocking it and sending `/start`.
 
-The bot uses each challenge's local time. Daily reminders are due at 20:00 and weekly reminders on Sunday at 20:00 while the challenge is active. Each reminder is skipped if all goals for that cadence are complete. It shows only credited team totals when at least three participants are joined. The start notice is due at midnight on the start date. The previous month's summary is due at 09:00 on the first while the challenge is still active. The final summary is due at 09:00 on the day after the inclusive end date and includes any shortened final week.
+The bot uses each challenge's local time. Daily reminders are due at 12:00 and 20:00, and weekly reminders on Sunday at 20:00, while the challenge is active. The bot checks progress at each reminder time and skips the reminder if all goals for that cadence are complete. It shows only credited team totals when at least three participants are joined. The start notice is due at midnight on the start date. The previous month's summary is due at 09:00 on the first while the challenge is still active. The final summary is due at 09:00 on the day after the inclusive end date and includes any shortened final week.
 
 The worker starts with the bot and checks for due notices each minute. Daily, weekly, and monthly notifications expire after two hours. Start, final, and cancellation notices expire after 24 hours. The database stores jobs and retry times across restarts. Normal scheduling deduplicates jobs and caps delivery at five attempts. A crash after Telegram accepts a message and before the database records it as sent can still produce a duplicate. A lost response after Telegram accepts the message can have the same effect.
 
@@ -96,16 +96,16 @@ The worker starts with the bot and checks for due notices each minute. Daily, we
      uv run --locked python -m challenge_bot
    ```
 
-2. Send `/start` to the test bot in Telegram and copy your numeric ID. This registers you in the test database. Press **Ctrl+C** in the same Git Bash window where the bot is printing its logs. Enter the ID when prompted, then seed and start the bot again. The seed chooses a timezone where the local time is already in the 20:00 hour.
+2. Send `/start` to the test bot in Telegram and copy your numeric ID. This registers you in the test database. Press **Ctrl+C** in the same Git Bash window where the bot is printing its logs. Run the `read` line on its own and enter the ID when prompted. Then run the remaining lines to seed and start the bot again. The timezone puts the test challenge in its 12:00 hour.
 
    ```bash
    read -r -p 'Telegram ID from /start: ' telegram_id
-   timezone="$(uv run --locked python -c 'from datetime import UTC, datetime; h = (20 - datetime.now(UTC).hour + 12) % 24 - 12; print(f"Etc/GMT{-h:+d}" if h else "Etc/GMT")')"
+   timezone="$(uv run --locked python -c 'from datetime import UTC, datetime; h = (12 - datetime.now(UTC).hour + 12) % 24 - 12; print(f"Etc/GMT{-h:+d}" if h else "Etc/GMT")')"
    uv run --locked python tests/manual/seed_progress.py --telegram-id "$telegram_id" --timezone "$timezone" --name "Notification acceptance" &&
      MANAGER_TELEGRAM_IDS="$telegram_id" uv run --locked python -m challenge_bot
    ```
 
-3. Expect a private **Daily progress reminder** showing **Read** at `0/100 pages` and `100 remaining`, without a team total. Tap **Open activity dashboard**. A separate start notice is expected, and a weekly reminder can also arrive if the seeded local date is Sunday.
+3. Expect a private **Noon progress reminder** showing **Read** at `0/100 pages` and `100 remaining`, without a team total. Tap **Open activity dashboard**. A separate start notice is expected.
 4. Press **Ctrl+C** and restart with `MANAGER_TELEGRAM_IDS="$telegram_id" uv run --locked python -m challenge_bot` in the same terminal. Wait for a worker cycle, around one minute. The same reminders should not arrive again. Send `/menu` and select **Settings → Turn reminders off**. Open **My challenges → Challenge details → Notifications** for **Notification acceptance** and select **Mute challenge**.
 5. Press **Ctrl+C** again and repeat the seed and restart command from step 2 with the name `"Notification opt-out"`. Leave this second challenge unmuted. Wait for a worker cycle. Expect no start or progress reminders for the new challenge. In **Manage challenges**, open and cancel each of the two challenges. Within a worker cycle, expect a cancellation notice for **Notification opt-out** only. Open **Settings** and verify global reminders are still off.
 6. Press **Ctrl+C** and run `unset DATABASE_URL TEST_DATABASE_URL` in the same terminal before restarting your usual bot.

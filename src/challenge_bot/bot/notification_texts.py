@@ -2,6 +2,7 @@ from challenge_bot.bot.challenge_texts import one_line
 from challenge_bot.domain.notifications import Notice, NoticeKind
 
 TITLES = {
+    NoticeKind.NOON: "Noon progress reminder",
     NoticeKind.DAILY: "Daily progress reminder",
     NoticeKind.WEEKLY: "Weekly progress reminder",
     NoticeKind.MONTHLY: "Monthly summary",
@@ -22,9 +23,10 @@ REMINDERS_OFF = "Turn reminders off"
 def global_settings(enabled: bool) -> str:
     status = "on" if enabled else "off"
     return (
-        f"Settings\n\nReminders are {status}. This includes start notices, daily and weekly "
-        "reminders, and monthly and final summaries. Essential cancellation notices can still "
-        "arrive. To stop all notices for one challenge, mute it in Challenge details."
+        f"Settings\n\nReminders are {status}. Daily reminders are due at 12:00 and 20:00 "
+        "in each challenge's timezone. This setting also covers weekly reminders, start notices, "
+        "and monthly and final summaries. Essential cancellation notices can still arrive. "
+        "To stop all notices for one challenge, mute it in Challenge details."
     )
 
 

@@ -15,6 +15,7 @@ MAX_ATTEMPTS = 5
 
 
 class NoticeKind(StrEnum):
+    NOON = "NOON"
     DAILY = "DAILY"
     WEEKLY = "WEEKLY"
     MONTHLY = "MONTHLY"
@@ -105,6 +106,7 @@ def scheduled_slots(
     elif status == ChallengeStatus.PUBLISHED:
         if start <= today <= end:
             add(NoticeKind.START, start, local(start, 0), NOTICE_GRACE)
+            add(NoticeKind.NOON, today, local(today, 12), REMINDER_GRACE)
             add(NoticeKind.DAILY, today, local(today, 20), REMINDER_GRACE)
             if today.weekday() == 6:
                 weekly = period_containing(start, end, Frequency.WEEKLY, today)

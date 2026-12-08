@@ -26,6 +26,22 @@ def test_daily_and_weekly_use_challenge_local_time_and_clip_first_week() -> None
     ]
 
 
+def test_noon_has_a_separate_window_for_the_same_local_day() -> None:
+    day = date(2030, 1, 6)
+    due = local(day, 12)
+    assert due.hour == 7
+
+    for now in (due - timedelta(seconds=1), due + timedelta(hours=2)):
+        assert scheduled_slots(ChallengeStatus.PUBLISHED, START, END, ZONE, None, now) == ()
+
+    (slot,) = scheduled_slots(
+        ChallengeStatus.PUBLISHED, START, END, ZONE, None, due + timedelta(minutes=59)
+    )
+    assert slot.kind == NoticeKind.NOON
+    assert slot.period_key == day
+    assert slot.due_at == due
+
+
 def test_start_monthly_and_final_have_distinct_windows() -> None:
     def kinds(now: datetime, end: date = END) -> list[NoticeKind]:
         return [

@@ -33,15 +33,24 @@ GOAL = Goal(1, "Read", "pages", Frequency.DAILY, 100)
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("show_team", [False, True])
-async def test_adapter_sends_private_reminder_and_only_credited_team_total(show_team: bool) -> None:
+@pytest.mark.parametrize(
+    ("kind", "title", "show_team"),
+    [
+        (NoticeKind.DAILY, "Daily progress reminder", False),
+        (NoticeKind.DAILY, "Daily progress reminder", True),
+        (NoticeKind.NOON, "Noon progress reminder", False),
+    ],
+)
+async def test_adapter_sends_private_reminder_and_only_credited_team_total(
+    kind: NoticeKind, title: str, show_team: bool
+) -> None:
     bot = AsyncMock(spec=Bot)
     team = TeamTotal(3, 300, 900, 150, 1) if show_team else None
     notice = Notice(
         11,
         12,
         "Reading",
-        NoticeKind.DAILY,
+        kind,
         DAY,
         (DeliveryRow(GOAL, personal=PersonalTotal(50, 100), team=team),),
     )
@@ -49,6 +58,7 @@ async def test_adapter_sends_private_reminder_and_only_credited_team_total(show_
     bot.send_message.assert_awaited_once()
     actor, text = bot.send_message.await_args.args
     assert actor == 11
+    assert text.splitlines()[0] == f"{title} · Reading"
     assert "50/100 pages, 50 remaining" in text
     assert ("Team 150/300 credited" in text) is show_team
     assert "900" not in text

@@ -198,6 +198,50 @@ async def test_dedup_restart_frequency_and_current_privacy_safe_totals(scenario:
 
 
 @pytest.mark.asyncio
+async def test_noon_and_evening_have_separate_jobs_and_recheck_progress(scenario: Scenario) -> None:
+    alice, bob, *_ = scenario.actors
+    challenge = await scenario.seed(alice, bob)
+    identifier = challenge.summary.id
+    activity = challenge.activities[0].id
+    evening = SUNDAY + timedelta(days=1)
+    scenario.now = evening - timedelta(hours=8)
+
+    service = scenario.notifications()
+    assert await service.schedule() == 2
+    await scenario.drain(service)
+    assert len(scenario.transport.sent) == 2
+    for notice in scenario.transport.sent:
+        assert notice.kind == NoticeKind.NOON
+        (row,) = notice.activity_rows
+        assert row.goal.id == activity
+        assert row.personal == PersonalTotal(0, 100)
+    await scenario.record(alice, identifier, activity, 100)
+    await scenario.record(bob, identifier, activity, 25)
+    assert await scenario.notifications().schedule() == 0
+
+    scenario.now = evening
+    restarted = scenario.notifications()
+    assert await restarted.schedule() == 2
+    await scenario.drain(restarted)
+    assert len(scenario.transport.sent) == 3
+    last = scenario.transport.sent[-1]
+    assert last.kind == NoticeKind.DAILY
+    assert last.telegram_id == bob
+    assert last.period_key == scenario.transport.sent[0].period_key
+    assert last.activity_rows[0].personal == PersonalTotal(25, 100)
+    assert await restarted.schedule() == 0
+    assert await restarted.deliver_next() is None
+    assert {
+        (job.membership_id, job.kind, job.status) for job in await scenario.jobs(identifier)
+    } == {
+        (scenario.members[alice].id, NoticeKind.NOON, OutboxStatus.SENT),
+        (scenario.members[bob].id, NoticeKind.NOON, OutboxStatus.SENT),
+        (scenario.members[alice].id, NoticeKind.DAILY, OutboxStatus.SKIPPED),
+        (scenario.members[bob].id, NoticeKind.DAILY, OutboxStatus.SENT),
+    }
+
+
+@pytest.mark.asyncio
 async def test_expired_claim_recovery_and_concurrent_claim_fencing(scenario: Scenario) -> None:
     challenge = await scenario.seed(scenario.actors[0])
     scenario.now = SUNDAY + timedelta(days=1)

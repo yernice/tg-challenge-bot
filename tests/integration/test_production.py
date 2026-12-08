@@ -39,7 +39,7 @@ async def test_deploy_uses_same_connection_to_migrate_before_starting_bot(
                 pytest.fail("Startup released its lock before polling")
         async with current_engine.connect() as connection:
             assert await connection.scalar(text("SELECT version_num FROM alembic_version")) == (
-                "0006_notifications"
+                "0007_noon_reminder"
             )
 
     poll = AsyncMock(side_effect=verify_schema)
