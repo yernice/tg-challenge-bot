@@ -167,21 +167,23 @@ async def test_live_totals_count_missing_and_undone_as_zero_and_keep_frequencies
     stats = scenario.stats()
     personal = await stats.report(scenario.alice, data.id, StatsAudience.PERSONAL)
     assert [line.current for line in personal.activities] == [
-        PersonalTotal(150, 100),
+        PersonalTotal(150, 13),
         PersonalTotal(1, 1),
     ]
-    assert [line.forecast for line in personal.activities] == [100, 0]
+    assert personal.activities[0].challenge_total == PersonalTotal(150, 100)
+    assert [line.forecast for line in personal.activities] == [0, 0]
     team = await stats.report(scenario.alice, data.id, StatsAudience.TEAM)
     assert [line.current for line in team.activities] == [
-        TeamTotal(3, 300, 200, 150, 1),
+        TeamTotal(3, 39, 200, 26, 2),
         TeamTotal(3, 3, 1, 1, 1),
     ]
-    assert [line.forecast for line in team.activities] == [450, 0]
+    assert team.activities[0].challenge_total == TeamTotal(3, 300, 200, 150, 1)
+    assert [line.forecast for line in team.activities] == [52, 0]
     individual = await stats.report(
         scenario.manager, data.id, StatsAudience.MEMBER, member_id=data.members[scenario.cara].id
     )
     assert individual.member_name == "Cara" and individual.last_activity is None
-    assert individual.activities[0].current == PersonalTotal(0, 100)
+    assert individual.activities[0].challenge_total == PersonalTotal(0, 100)
 
 
 @pytest.mark.asyncio
@@ -193,10 +195,11 @@ async def test_small_team_is_hidden_on_current_and_history_but_owner_can_read(
     await scenario.record(scenario.bob, data.id, data.daily, 50)
     stats = scenario.stats()
     owner = await stats.report(scenario.owner, data.id, StatsAudience.OWNER)
-    assert owner.activities[0].current == TeamTotal(2, 200, 200, 150, 1)
-    assert owner.activities[0].current.remaining == 50
+    assert owner.activities[0].challenge_total == TeamTotal(2, 200, 200, 150, 1)
+    assert owner.activities[0].challenge_total.remaining == 50
     team = await stats.report(scenario.alice, data.id, StatsAudience.TEAM)
     assert team.activities[0].current is None and team.activities[0].forecast is None
+    assert team.activities[0].challenge_total is None
     history = await stats.history(scenario.alice, data.id, data.daily, StatsAudience.TEAM, 0)
     assert history.rows[0].total is None
     scenario.now = datetime(2030, 2, 1, 10, tzinfo=UTC)
@@ -205,7 +208,7 @@ async def test_small_team_is_hidden_on_current_and_history_but_owner_can_read(
     owner_past = await stats.report(
         scenario.owner, data.id, StatsAudience.OWNER, ReportScope.CHALLENGE
     )
-    assert owner_past.activities[0].completion == Completion(1, 4)
+    assert owner_past.activities[0].completion == Completion(2, 4)
 
 
 @pytest.mark.asyncio
@@ -256,9 +259,9 @@ async def test_month_end_forecast_and_final_report_use_week_end_month(scenario: 
     )
     assert january_team.activities[1].completion == Completion(0, 0)
     forecast = await stats.report(scenario.alice, data.id, StatsAudience.PERSONAL)
-    assert [line.forecast for line in forecast.activities] == [600, 1]
+    assert [line.forecast for line in forecast.activities] == [0, 0]
     team = await stats.report(scenario.alice, data.id, StatsAudience.TEAM)
-    assert [line.forecast for line in team.activities] == [1800, 5]
+    assert [line.forecast for line in team.activities] == [200, 2]
     scenario.now = datetime(2030, 2, 7, tzinfo=UTC)
     final = await stats.report(scenario.alice, data.id, StatsAudience.PERSONAL)
     assert final.scope == ReportScope.CHALLENGE
@@ -290,15 +293,16 @@ async def test_historical_cohorts_include_exit_period_and_keep_small_periods_pri
     individual = await stats.report(
         scenario.manager, data.id, StatsAudience.MEMBER, member_id=bob.id
     )
-    assert individual.activities[0].completion == Completion(1, 2)
+    assert individual.activities[0].completion == Completion(2, 2)
+    assert individual.activities[0].challenge_total == PersonalTotal(175, 100)
     assert individual.last_activity and individual.last_activity.recorded_at.day == 31
     owner = await stats.history(scenario.owner, data.id, data.daily, StatsAudience.OWNER, 0)
     by_date = {row.period.start: row.total for row in owner.rows}
-    assert by_date[date(2030, 1, 31)] == TeamTotal(4, 400, 75, 75, 0)
-    assert by_date[date(2030, 2, 1)] == TeamTotal(3, 300, 0, 0, 0)
-    assert by_date[date(2030, 2, 2)] == TeamTotal(2, 200, 0, 0, 0)
+    assert by_date[date(2030, 1, 31)] == TeamTotal(4, 52, 75, 13, 1)
+    assert by_date[date(2030, 2, 1)] == TeamTotal(3, 39, 0, 0, 0)
+    assert by_date[date(2030, 2, 2)] == TeamTotal(2, 26, 0, 0, 0)
     team = await stats.report(scenario.alice, data.id, StatsAudience.TEAM, ReportScope.CHALLENGE)
-    assert team.activities[0].completion == Completion(2, 11)
+    assert team.activities[0].completion == Completion(3, 11)
     assert team.activities[0].current is None
     history = await stats.history(scenario.alice, data.id, data.daily, StatsAudience.TEAM, 0)
     assert {row.period.start: row.total for row in history.rows}[date(2030, 2, 2)] is None
@@ -322,7 +326,7 @@ async def test_owner_history_paginates_zero_entry_periods(scenario: Scenario) ->
     assert [page.has_next for page in (first, second, third)] == [True, True, False]
     rows = (*first.rows, *second.rows, *third.rows)
     assert len({row.period.start for row in rows}) == 22
-    assert all(row.total == PersonalTotal(0, 100) for row in rows)
+    assert all(row.total == PersonalTotal(0, 5) for row in rows)
 
 
 @pytest.mark.asyncio
@@ -343,10 +347,11 @@ async def test_cancelled_challenge_preserves_interrupted_period_without_counting
     report = await stats.report(scenario.alice, data.id, StatsAudience.PERSONAL)
     assert report.activities[0].completion == Completion(1, 1)
     assert report.activities[0].current is None and report.activities[0].forecast is None
+    assert report.activities[0].challenge_total == PersonalTotal(160, 100)
     history = await stats.history(scenario.alice, data.id, data.daily, StatsAudience.PERSONAL, 0)
     assert [(row.status, row.total) for row in history.rows] == [
-        (PeriodStatus.INTERRUPTED, PersonalTotal(60, 100)),
-        (PeriodStatus.CLOSED, PersonalTotal(100, 100)),
+        (PeriodStatus.INTERRUPTED, PersonalTotal(60, 13)),
+        (PeriodStatus.CLOSED, PersonalTotal(100, 13)),
     ]
 
 
@@ -405,5 +410,5 @@ async def test_telegram_reports_keep_names_out_of_team_view_and_reject_forged_ow
                 audience=StatsAudience.MEMBER,
             ).pack(),
         )
-        assert isinstance(sent[-1], EditMessageText) and "150/100" in sent[-1].text
+        assert isinstance(sent[-1], EditMessageText) and "150/13" in sent[-1].text
         await dispatcher.storage.close()

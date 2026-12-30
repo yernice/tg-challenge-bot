@@ -21,13 +21,13 @@ class ProgressRepository:
             )
         )
 
-    async def totals(self, membership_id: int, periods: Sequence[ActivityPeriod]) -> dict[int, int]:
+    async def totals(self, membership_id: int, activity_ids: Sequence[int]) -> dict[int, int]:
         query = (
             select(ProgressEntry.activity_id, func.sum(ProgressEntry.amount))
             .where(
                 ProgressEntry.membership_id == membership_id,
                 ProgressEntry.undone_at.is_(None),
-                tuple_(ProgressEntry.activity_id, ProgressEntry.period_start).in_(periods),
+                ProgressEntry.activity_id.in_(activity_ids),
             )
             .group_by(ProgressEntry.activity_id)
         )

@@ -58,9 +58,7 @@ class ProgressService:
         async with self._active(actor, challenge_id) as (session, challenge, member, now):
             rows = await ChallengesRepository(session).activities(challenge_id)
             periods = {row.id: _period(challenge, row, now) for row in rows}
-            totals = await ProgressRepository(session).totals(
-                member.id, [(key, period.start) for key, period in periods.items()]
-            )
+            totals = await ProgressRepository(session).totals(member.id, list(periods))
             return Dashboard(
                 ChallengeService.summarize(challenge, now),
                 tuple(_view(row, periods[row.id], totals.get(row.id, 0)) for row in rows),
@@ -191,7 +189,7 @@ async def _current(
     period = _period(challenge, activity, now)
     if expected_period != period.start:
         raise ProgressError(ProgressErrorReason.STALE)
-    totals = await repository.totals(member.id, [(activity_id, period.start)])
+    totals = await repository.totals(member.id, [activity_id])
     return _view(activity, period, totals.get(activity_id, 0))
 
 

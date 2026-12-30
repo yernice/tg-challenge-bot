@@ -75,6 +75,8 @@ uv run --locked pytest --basetemp $pytestTemp
 
 ## Notifications
 
+The goal is the total for the whole challenge. For example, a daily minimum of 10 for seven days gives a challenge goal of 70. After recording 12, your challenge progress stays at `12/70` the next day. Dashboards and reminders use this running total.
+
 Participants can turn reminders on or off in **Settings**, or mute all notices from an individual challenge in **Challenge details → Notifications**. Reminders are on by default. An essential cancellation notice can still arrive with global reminders off if the challenge is unmuted. If a participant blocks the bot, delivery resumes after unblocking it and sending `/start`.
 
 The bot uses each challenge's local time. Daily reminders are due at 12:00 and 20:00, and weekly reminders on Sunday at 20:00, while the challenge is active. The bot checks progress at each reminder time and skips the reminder if all goals for that cadence are complete. It shows only credited team totals when at least three participants are joined. The start notice is due at midnight on the start date. The previous month's summary is due at 09:00 on the first while the challenge is still active. The final summary is due at 09:00 on the day after the inclusive end date and includes any shortened final week.
@@ -148,7 +150,7 @@ uv run --locked python tests/manual/seed_progress.py --telegram-id "$first" --te
 
 Stop the test bot and run `unset DATABASE_URL TEST_DATABASE_URL` to return to your usual database.
 
-Team current figures and the month-end forecast use the currently joined roster. Historical reports use the members who participated in each period, including the exit period when they participated in it. A participant's team summary omits historical periods with fewer than three eligible members. Owners and managers can inspect authorized individual histories. The monthly report assigns a weekly period to the month of its last included day. A cancelled challenge preserves its history through cancellation. An interrupted period can appear in history but is excluded from closed-period completion.
+Team challenge totals and the month-end forecast use the currently joined roster. Period reports count progress in each period and use the minimum in the cadence label, such as `10 pages`. When the label is just a unit, period reports use the challenge goal divided across the scheduled periods, rounded up. The forecast is capped by progress still needed to reach the challenge goal. Historical reports use the members who participated in each period, including the exit period when they participated in it. A participant's team summary omits historical periods with fewer than three eligible participants. Owners and managers can inspect authorized individual histories. The monthly report assigns a weekly period to the month of its last included day. A cancelled challenge preserves its history through cancellation. An interrupted period can appear in history but is excluded from closed-period completion.
 
 ## Progress regression acceptance
 

@@ -69,6 +69,12 @@ def _team(total: TeamTotal) -> str:
 def _activity(line: ActivityStats, report: Report, audience: StatsAudience) -> str:
     goal = line.goal
     items = [f"{one_line(goal.name)} · {goal.frequency.value.title()} · {one_line(goal.unit)}"]
+    if isinstance(line.challenge_total, PersonalTotal):
+        items.append(f"Challenge progress · {_personal(line.challenge_total)}")
+    elif isinstance(line.challenge_total, TeamTotal):
+        items.append(f"Challenge progress\n{_team(line.challenge_total)}")
+    elif audience == StatsAudience.TEAM:
+        items.append(f"Challenge progress · {PRIVATE_HISTORY}")
     if isinstance(line.current, PersonalTotal):
         items.append(f"Current period · {_personal(line.current)}")
     elif isinstance(line.current, TeamTotal):

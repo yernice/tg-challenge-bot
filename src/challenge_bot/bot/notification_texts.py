@@ -48,19 +48,22 @@ def message(notice: Notice) -> str:
     for row in notice.activity_rows:
         goal = row.goal
         name, unit = one_line(goal.name), one_line(goal.unit)
+        first, _, label = unit.partition(" ")
+        if first.isascii() and first.isdecimal():
+            unit = label
         if row.personal is not None:
             personal = row.personal
             line = (
-                f"{name} — {personal.amount}/{personal.target} {unit}, "
-                f"{personal.remaining} remaining"
+                f"{name} — {personal.amount}/{personal.target}"
+                f"{' ' + unit if unit else ''}, {personal.remaining} remaining"
             )
             if row.team is not None:
                 line += f" · Team {row.team.credited}/{row.team.goal} credited"
-        elif row.completion is not None:
+        else:
+            line = f"{name} — Challenge goal {goal.target}{' ' + unit if unit else ''}"
+        lines.append(line)
+        if row.completion is not None:
             completion = row.completion
             ratio = f"{completion.completed}/{completion.eligible}" if completion.eligible else "—"
-            line = f"{name} — {ratio} goals met"
-        else:
-            line = f"{name} — {goal.target} {unit} · {goal.frequency.value.title()}"
-        lines.append(line)
+            lines.append(f"Period minimums met · {ratio}")
     return "\n".join(lines)

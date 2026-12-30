@@ -52,9 +52,14 @@ CHALLENGE_PROMPTS = {
 ACTIVITY_PROMPTS = {
     ActivityField.NAME: "Send an activity name (1–60 characters).",
     ActivityField.DESCRIPTION: "Send an activity description (up to 500 characters), or tap Skip.",
-    ActivityField.UNIT: "Send the unit (1–30 characters), such as pages or repetitions.",
+    ActivityField.UNIT: (
+        "Send a unit or minimum label (1–30 characters), such as pages or 10 repetitions."
+    ),
     ActivityField.FREQUENCY: "Choose Daily or Weekly.",
-    ActivityField.TARGET: "Send a whole-number target from 1 to 1,000,000.",
+    ActivityField.TARGET: (
+        "Send the total goal for the whole challenge, from 1 to 1,000,000. "
+        "For example, 10 push ups each day for 7 days is a goal of 70."
+    ),
     ActivityField.QUICK_AMOUNTS: "Send 1–4 distinct quick amounts, e.g. 25, 50, 100.",
 }
 
@@ -70,7 +75,7 @@ ACTIVITY_FIELDS = {
     ActivityField.DESCRIPTION: "Description",
     ActivityField.UNIT: "Unit",
     ActivityField.FREQUENCY: "Frequency",
-    ActivityField.TARGET: "Target",
+    ActivityField.TARGET: "Challenge goal",
     ActivityField.QUICK_AMOUNTS: "Quick amounts",
 }
 

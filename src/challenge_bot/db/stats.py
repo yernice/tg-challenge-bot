@@ -44,6 +44,30 @@ class StatsRepository:
         ).one_or_none()
         return (row[0], row[1]) if row else None
 
+    async def challenge_totals(
+        self, challenge_id: int, observed_at: datetime, *, member_id: int | None = None
+    ) -> dict[int, dict[int, int]]:
+        query = (
+            select(
+                ProgressEntry.activity_id,
+                ProgressEntry.membership_id,
+                func.sum(ProgressEntry.amount),
+            )
+            .join(Membership, Membership.id == ProgressEntry.membership_id)
+            .where(
+                Membership.challenge_id == challenge_id,
+                ProgressEntry.undone_at.is_(None),
+                ProgressEntry.recorded_at <= observed_at,
+            )
+            .group_by(ProgressEntry.activity_id, ProgressEntry.membership_id)
+        )
+        if member_id is not None:
+            query = query.where(ProgressEntry.membership_id == member_id)
+        totals: dict[int, dict[int, int]] = {}
+        for activity_id, membership_id, amount in await self._session.execute(query):
+            totals.setdefault(activity_id, {})[membership_id] = amount
+        return totals
+
     async def totals(
         self,
         challenge_id: int,

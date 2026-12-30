@@ -1,6 +1,6 @@
 from collections.abc import AsyncIterator, Callable, Iterable
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
@@ -106,6 +106,12 @@ class StatsService:
             schedule = {
                 frequency: periods(ctx.start, ctx.end, frequency) for frequency in Frequency
             }
+            period_goals = {
+                goal.id: replace(
+                    goal, target=goal.minimum_per_period(len(schedule[goal.frequency]))
+                )
+                for goal in ctx.goals
+            }
             closed = {
                 frequency: [
                     period
@@ -143,11 +149,15 @@ class StatsService:
                 period = current[goal.frequency]
                 if period is not None and joined:
                     keys.add((goal.id, period.start))
+            member_id = ctx.member.id if not team and ctx.member is not None else None
             totals = await ctx.repository.totals(
                 ctx.summary.id,
                 sorted(keys),
                 ctx.observed_at,
-                member_id=ctx.member.id if not team and ctx.member is not None else None,
+                member_id=member_id,
+            )
+            challenge_totals = await ctx.repository.challenge_totals(
+                ctx.summary.id, ctx.observed_at, member_id=member_id
             )
             eligible = {
                 period: cohort(period, ctx.zone, ctx.observed_at, roster)
@@ -157,7 +167,12 @@ class StatsService:
                 await ctx.repository.completions(
                     ctx.summary.id,
                     [
-                        (goal.id, period.start, *period_bounds(period, ctx.zone), goal.target)
+                        (
+                            goal.id,
+                            period.start,
+                            *period_bounds(period, ctx.zone),
+                            period_goals[goal.id].target,
+                        )
                         for goal in ctx.goals
                         for period in closed[goal.frequency]
                         if len(eligible[period]) >= minimum
@@ -170,9 +185,11 @@ class StatsService:
             lines = []
             for goal in ctx.goals:
                 period = current[goal.frequency]
+                amounts = challenge_totals.get(goal.id, {})
                 if team:
+                    challenge_total = _visible_team(goal, joined, amounts, minimum)
                     line = _team_line(
-                        goal,
+                        period_goals[goal.id],
                         period,
                         closed[goal.frequency],
                         schedule[goal.frequency],
@@ -186,8 +203,9 @@ class StatsService:
                     )
                 else:
                     assert ctx.member is not None
+                    challenge_total = PersonalTotal(amounts.get(ctx.member.id, 0), goal.target)
                     line = _personal_line(
-                        goal,
+                        period_goals[goal.id],
                         period,
                         closed[goal.frequency],
                         schedule[goal.frequency],
@@ -197,7 +215,12 @@ class StatsService:
                         ctx.today,
                         forecast_month,
                     )
-                lines.append(line)
+                remaining = line.forecast
+                if remaining is not None and challenge_total is not None:
+                    remaining = min(remaining, challenge_total.remaining)
+                lines.append(
+                    replace(line, goal=goal, forecast=remaining, challenge_total=challenge_total)
+                )
             last = (
                 await ctx.repository.last_activity(ctx.member.id, ctx.observed_at)
                 if audience == StatsAudience.MEMBER and ctx.member is not None
@@ -226,8 +249,10 @@ class StatsService:
             members = await ctx.repository.members(ctx.summary.id) if team else [ctx.member]
             roster = _roster(member for member in members if member is not None)
             joined = _joined(member for member in members if member is not None)
+            schedule = periods(ctx.start, ctx.end, goal.frequency)
+            period_goal = replace(goal, target=goal.minimum_per_period(len(schedule)))
             timeline = []
-            for period in reversed(periods(ctx.start, ctx.end, goal.frequency)):
+            for period in reversed(schedule):
                 if period.start > ctx.today:
                     continue
                 if period.end_exclusive <= ctx.today:
@@ -257,10 +282,10 @@ class StatsService:
                 total: PersonalTotal | TeamTotal | None
                 if team:
                     minimum = MIN_TEAM_SIZE if audience == StatsAudience.TEAM else 0
-                    total = _visible_team(goal, eligible, amounts, minimum)
+                    total = _visible_team(period_goal, eligible, amounts, minimum)
                 else:
                     assert ctx.member is not None
-                    total = PersonalTotal(amounts.get(ctx.member.id, 0), goal.target)
+                    total = PersonalTotal(amounts.get(ctx.member.id, 0), period_goal.target)
                 rows.append(HistoryRow(period, status, total))
             return History(
                 ctx.summary, goal, tuple(rows), len(timeline) > offset + PAGE_SIZE, ctx.member_name

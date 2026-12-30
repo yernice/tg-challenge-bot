@@ -28,10 +28,12 @@ from challenge_bot.db.models import (
 from challenge_bot.domain.challenges import ActivityField, ChallengeField
 from challenge_bot.domain.memberships import MembershipInfo
 from challenge_bot.domain.progress import ProgressError, ProgressErrorReason
+from challenge_bot.domain.stats import PersonalTotal, StatsAudience
 from challenge_bot.domain.users import RoleAction, UserError, UserErrorReason
 from challenge_bot.services.challenges import ChallengeService
 from challenge_bot.services.memberships import MembershipService
 from challenge_bot.services.progress import ProgressService
+from challenge_bot.services.stats import StatsService
 from challenge_bot.services.users import UserService
 
 PRESTART = datetime(2030, 1, 1, tzinfo=UTC)
@@ -61,16 +63,18 @@ class Scenario:
     def memberships(self) -> MembershipService:
         return MembershipService(self.sessions, self.users, clock=lambda: self.now)
 
-    async def seed(self, name: str = "Training") -> Training:
+    async def seed(
+        self, name: str = "Training", *, daily_goal: int = 100, end: date = END
+    ) -> Training:
         challenges = ChallengeService(
             self.sessions, self.users, "Asia/Almaty", clock=lambda: PRESTART
         )
         draft = await challenges.create_draft(self.actor, name)
         challenge_id = draft.summary.id
-        await challenges.set_dates(self.actor, challenge_id, START.isoformat(), END.isoformat())
+        await challenges.set_dates(self.actor, challenge_id, START.isoformat(), end.isoformat())
         await challenges.set_field(self.actor, challenge_id, ChallengeField.CAPACITY, "5")
         for activity, frequency, target, presets in (
-            ("Read", "DAILY", "100", "33, 100"),
+            ("Read", "DAILY", str(daily_goal), "33, 100"),
             ("Journal", "WEEKLY", "1", "1"),
         ):
             draft = await challenges.add_activity(
@@ -236,9 +240,37 @@ async def test_stale_daily_and_weekly_callbacks_use_local_periods(scenario: Scen
         await service.undo(actor, challenge, week.entry.id)
     monday = date(2030, 1, 7)
     current = await service.record(actor, challenge, training.weekly, 1, monday, "current-week")
-    assert current.progress.total == 1 and current.progress.period.end_exclusive == END + timedelta(
+    assert current.progress.total == 2 and current.progress.period.end_exclusive == END + timedelta(
         days=1
     )
+
+
+@pytest.mark.asyncio
+async def test_existing_daily_entries_count_toward_the_same_goal_after_midnight(
+    scenario: Scenario,
+) -> None:
+    training = await scenario.seed(daily_goal=70, end=START + timedelta(days=6))
+    service = scenario.progress()
+    actor, challenge = scenario.actor, training.id
+    args = (actor, challenge, training.daily)
+    await service.record(*args, 12, START, "day-one")
+    scenario.now += timedelta(days=1)
+    tomorrow = START + timedelta(days=1)
+
+    view = await service.activity(*args, tomorrow)
+    assert progress_texts.progress_label(view) == "12/70"
+    assert view.remaining == 58
+    assert (await service.dashboard(actor, challenge)).activities[0].total == 12
+    report = await StatsService(
+        scenario.sessions, scenario.users, clock=lambda: scenario.now
+    ).report(actor, challenge, StatsAudience.PERSONAL)
+    assert report.activities[0].challenge_total == PersonalTotal(12, 70)
+    assert report.activities[0].current == PersonalTotal(0, 10)
+
+    entry = await service.record(*args, 8, tomorrow, "day-two")
+    assert progress_texts.progress_label(entry.progress) == "20/70"
+    undone = await service.undo(actor, challenge, entry.entry.id)
+    assert progress_texts.progress_label(undone.progress) == "12/70"
 
 
 @pytest.mark.asyncio
@@ -347,6 +379,6 @@ async def test_telegram_two_tap_custom_recent_and_refresh(
         assert (
             isinstance(sent[-1], EditMessageText) and progress_texts.STALE_SCREEN in sent[-1].text
         )
-        assert "Read · 0/100" in sent[-1].text
+        assert "Read · 67/100" in sent[-1].text
     dashboard = await scenario.progress().dashboard(scenario.actor, training.id)
-    assert dashboard.activities[0].total == 0
+    assert dashboard.activities[0].total == 67

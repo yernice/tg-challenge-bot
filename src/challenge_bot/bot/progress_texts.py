@@ -39,7 +39,7 @@ def progress_label(view: ActivityProgress) -> str:
 
 
 def dashboard(data: Dashboard, lead: str = "") -> str:
-    blocks = [one_line(data.challenge.name)]
+    blocks = [f"{one_line(data.challenge.name)}\nChallenge progress"]
     if lead:
         blocks.insert(0, lead)
     for frequency in Frequency:
@@ -56,7 +56,7 @@ def dashboard(data: Dashboard, lead: str = "") -> str:
 def activity(view: ActivityProgress) -> str:
     return (
         f"{one_line(view.activity.name)} · {view.activity.frequency.value.title()}\n"
-        f"{progress_label(view)} · {view.remaining} remaining"
+        f"Challenge progress · {progress_label(view)} · {view.remaining} remaining"
     )
 
 

@@ -157,7 +157,9 @@ class NotificationService:
         return replace(
             notice,
             activity_rows=tuple(
-                DeliveryRow(line.goal, completion=line.completion) for line in report.activities
+                DeliveryRow(line.goal, personal=line.challenge_total, completion=line.completion)
+                for line in report.activities
+                if isinstance(line.challenge_total, PersonalTotal)
             ),
         )
 
@@ -273,15 +275,14 @@ async def _progress_notice(
     )
     reveal_team = len(joined) >= MIN_TEAM_SIZE
     member_id = target.member.id
-    totals = await stats.totals(
+    totals = await stats.challenge_totals(
         notice.challenge_id,
-        [(goal.id, notice.period_key) for goal in relevant],
         now,
         member_id=None if reveal_team else member_id,
     )
     rows = []
     for goal in relevant:
-        amounts = totals.get((goal.id, notice.period_key), {})
+        amounts = totals.get(goal.id, {})
         personal = PersonalTotal(amounts.get(member_id, 0), goal.target)
         team = (
             team_total(goal.target, (amounts.get(joined_id, 0) for joined_id in joined))

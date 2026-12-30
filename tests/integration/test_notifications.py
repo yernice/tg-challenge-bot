@@ -240,6 +240,14 @@ async def test_noon_and_evening_have_separate_jobs_and_recheck_progress(scenario
         (scenario.members[bob].id, NoticeKind.DAILY, OutboxStatus.SENT),
     }
 
+    scenario.now = evening + timedelta(hours=16)
+    assert await restarted.schedule() == 2
+    await scenario.drain(restarted)
+    assert len(scenario.transport.sent) == 4
+    last = scenario.transport.sent[-1]
+    assert (last.kind, last.telegram_id) == (NoticeKind.NOON, bob)
+    assert last.activity_rows[0].personal == PersonalTotal(25, 100)
+
 
 @pytest.mark.asyncio
 async def test_expired_claim_recovery_and_concurrent_claim_fencing(scenario: Scenario) -> None:

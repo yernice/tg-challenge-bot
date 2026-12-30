@@ -5,7 +5,7 @@ from datetime import UTC, date, datetime, time, timedelta
 from enum import StrEnum
 from zoneinfo import ZoneInfo
 
-from challenge_bot.domain.challenges import ChallengeSummary, Frequency
+from challenge_bot.domain.challenges import MAX_AMOUNT, ChallengeSummary, Frequency
 from challenge_bot.domain.memberships import MembershipStatus
 from challenge_bot.domain.periods import Period, period_containing
 
@@ -49,6 +49,15 @@ class Goal:
     unit: str
     frequency: Frequency
     target: int
+
+    def minimum_per_period(self, period_count: int) -> int:
+        # Existing cadence labels can contain an explicit minimum, such as "5 min".
+        parts = self.unit.split(maxsplit=1)
+        if parts and parts[0].isascii() and parts[0].isdecimal():
+            minimum = int(parts[0])
+            if 1 <= minimum <= MAX_AMOUNT:
+                return minimum
+        return (self.target + period_count - 1) // period_count
 
 
 @dataclass(frozen=True, slots=True)
@@ -111,6 +120,7 @@ class ActivityStats:
     current: PersonalTotal | TeamTotal | None = None
     completion: Completion | None = None
     forecast: int | None = None
+    challenge_total: PersonalTotal | TeamTotal | None = None
 
 
 @dataclass(frozen=True, slots=True)
